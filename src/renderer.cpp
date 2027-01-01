@@ -177,6 +177,9 @@ bool inside(SDL_Rect bounds, SDL_Rect r, int x, int y)
 
 struct Layout : MapPlan
 {
+    const WorldMap* world{ };
+    const TerrainCache* scene{ };
+    Point origin{ };
     int x{ }, y{ };
     SDL_Rect bounds;
 
@@ -195,6 +198,9 @@ std::shared_ptr<const Layout> collect(
     const Source& source, int cx, int cy, int width, int height, const Environment& light)
 {
     auto page = std::make_shared<Layout>();
+    page->world = source.world;
+    page->scene = source.scene;
+    page->origin = source.origin;
     page->x = cx;
     page->y = cy;
     auto& b = page->bounds;
@@ -531,7 +537,9 @@ struct Renderer::Impl
         const auto revision = source.scene ? source.scene->layoutRevision() : 0;
         const auto fits = [&](const std::shared_ptr<const Layout>& page, int k)
         {
-            return page && k == density && page->bounds.w == view.w + 2 * padX && page->bounds.h == view.h + 2 * padY;
+            return page && page->world == source.world && page->scene == source.scene
+                && page->origin.x == source.origin.x && page->origin.y == source.origin.y && k == density
+                && page->bounds.w == view.w + 2 * padX && page->bounds.h == view.h + 2 * padY;
         };
         if (mode == kind && layout == revision
             && (fits(front.page, scale)

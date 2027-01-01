@@ -62,11 +62,15 @@ void fighterTest()
         ++reads;
         if (path == "test/resource/pack.json")
             return R"({"version":2,"logicalTile":[36,18],"banks":{"fight/8":8,"fight/9":4,"fight/10":4,"fight/11":4,"fight/12":4}})";
+        if (path == "poses/pack.json") return R"({"version":2,"logicalTile":[36,18],"banks":{"battle":1}})";
+        if (path == "poses/battle/index.json")
+            return R"({"version":1,"bank":"battle","sprites":[
+                {"id":2553,"x":0,"y":0,"scale":4,"image":"battle/stances/2553.webp"}]})";
         if (path.ends_with("fight008/fightframe.ka")) return std::string("\0\0\1\0\0\0\0\0\1\0", 10);
         if (path.ends_with("fight011/fightframe.ka")) return std::string(10, '\0');
         if (path.ends_with("fightframe.ka")) return std::string("\1\0\0\0\0\0\0\0\0\0", 10);
         if (path.ends_with("fight008/index.ka"))
-            return std::string("\xf8\xff\x04\0\x08\0\x0c\0", 8) + std::string(24, '\0');
+            return std::string("\xf8\xff\x04\0\xfe\xff\x05\0", 8) + std::string(24, '\0');
         if (path.ends_with("fight009/index.ka")) return std::string("\x0c\0\x14\0", 4) + std::string(12, '\0');
         if (path.ends_with("fight009/anchors.json"))
             return R"({"version":1,"bank":"fight/9","sprites":[
@@ -77,10 +81,15 @@ void fighterTest()
     HdPack pack({ .archive = read });
     pack.open("test/");
     check(pack.hasNumberedFighters(), "numbered group discovery");
+    HdPack overlay({ .archive = read });
+    overlay.open("test/", std::nullopt, { .fighters = "poses" });
+    check(overlay.hasNumberedFighters() && overlay.numberedFighters(8).sprites.size() == 8,
+        "a stance-only overlay hid the numbered attacks");
     const auto basic = pack.numberedFighters(8);
     check(basic.sprites.size() == 8 && basic.frames == std::array<int16_t, 5>{ 0, 1, 0, 0, 1 },
         "two four-direction actions");
     check(basic.sprites[0].hd->x == -3 && basic.sprites[0].hd->y == 0
+            && basic.sprites[1].hd->x == -2 && basic.sprites[1].hd->y == 0
             && basic.sprites[1].hd->image == "fight/fight008/1.webp",
         "signed physical offsets and standard image names");
     const auto extra = pack.numberedFighters(9);
@@ -147,6 +156,22 @@ void terrainTest()
             && plan.draws.front().blocks,
         "incorrect battle depth");
     check(scene::depth(2, 3) > scene::depth(3, 2), "incorrect diagonal order");
+
+    HdPack animated({ .archive = fixture });
+    animated.open("test/");
+    HdRecord frame = *animated.numberedTile(MapKind::World, 1);
+    sprites[1].hd = &frame;
+    cache.begin(false);
+    cache.add({ &sprites[1], 1100, 540, 0, false, false });
+    cache.finish();
+    const int before = localReads;
+    cache.resolve(plan, animated, { -160, 0, 320, 360 }, 0, 0, { }, true);
+    check(localReads == before, "a frame entirely below the page was decoded");
+    cache.resolve(plan, animated, { 1140, 520, 40, 40 }, 0, 0, { }, true);
+    check(plan.draws.empty(), "a distant animation with unknown dimensions was counted as visible");
+    cache.resolve(plan, animated, { 1080, 520, 40, 40 }, 0, 0, { }, true);
+    check(plan.draws.size() == 1, "a visible animation was culled");
+    check(localReads == before + 1, "the measured frame was reloaded");
 }
 
 void targetTest()

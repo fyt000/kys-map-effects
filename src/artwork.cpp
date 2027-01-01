@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <climits>
+#include <cmath>
 #include <cstring>
 #include <format>
 #include "read.hpp"
@@ -100,7 +101,8 @@ const std::string* imageFor(const HdRecord& record, std::string_view portrait)
 
 bool validArt(const HdRecord& r)
 {
-    return r.x >= -8192 && r.x <= 8192 && r.y >= -8192 && r.y <= 8192
+    // A one-based signed 4x offset can reach -8193 after conversion.
+    return r.x >= -8193 && r.x <= 8192 && r.y >= -8193 && r.y <= 8192
         && (r.scale == 1 || r.scale == 2 || r.scale == 4 || r.scale == 8)
         && ((r.width == 0 && r.height == 0)
             || (r.width > 0 && r.width <= 8192 && r.height > 0 && r.height <= 8192 && r.width % r.scale == 0
@@ -233,7 +235,7 @@ void HdPack::open(
     stanceEnd = end;
     disableFighters = combat.noFighters;
     disableVfx = combat.noVfx;
-    const auto slot = packs[Fighters].root.empty() ? Base : Fighters;
+    const auto slot = std::ranges::any_of(packs[Fighters].counts, isFightBank) ? Fighters : Base;
     if (!disableFighters && packs[slot].version == 2 && std::ranges::any_of(packs[slot].counts, isFightBank))
         fighterSource = slot;
 }
@@ -327,9 +329,8 @@ FighterGroup HdPack::numberedFighters(int head)
             r.scale = 4;
             r.image = folder + std::to_string(i) + ".webp";
             const int x = signedWord(*offsets, 2 * i), y = signedWord(*offsets, 2 * i + 1);
-            if (x % 4 || y % 4) throw Error(ErrorCode::InvalidMetadata, dir + "index.ka");
-            r.x = x / 4 - 1;
-            r.y = y / 4 - 1;
+            r.x = int(std::lround(double(x) / r.scale)) - 1;
+            r.y = int(std::lround(double(y) / r.scale)) - 1;
             if (!validArt(r)) throw Error(ErrorCode::InvalidMetadata, dir + "anchors.json");
         }
         data.poses = std::move(index.sprites);
@@ -897,29 +898,39 @@ void TerrainCache::resolve(
     plan.draws.clear();
     plan.usesPalette = plan.usesLegacy = false;
     plan.palette = palette;
+    const auto intersects = [&](const Placement& p, int x, int y, int w, int h)
+    {
+        const int left = p.x - originX - area.x - x, top = p.y - originY - area.y - y;
+        return left < area.w && top < area.h && left + w > 0 && top + h > 0;
+    };
     const auto onPage = [&](const Placement& p)
     {
         if (!p.sprite) return false;    // Hidden event frame.
         const auto* record = p.sprite->hd;
         const auto* base = p.sprite->surface.get();
-        const auto visible = [&](int x, int y, int w, int h)
-        {
-            const int left = p.x - originX - area.x - x, top = p.y - originY - area.y - y;
-            return left < area.w && top < area.h && left + w > 0 && top + h > 0;
-        };
-        // Include both bounding boxes. A missing replacement still has
-        // to show the correctly positioned legacy image at the viewport edge.
+        // A missing replacement still has to show the correctly positioned legacy image.
         const int adjust = base && base->format == SDL_PIXELFORMAT_INDEX8 ? 1 : 0;
-        const bool caster = withEnvironment && record && record->height
-            && visible(record->x + record->height / record->scale, record->y,
-                (record->width + 2 * record->height) / record->scale, 3 * record->height / record->scale);
-        return caster || (base && visible(p.sprite->anchorX - adjust, p.sprite->anchorY - adjust, base->w, base->h))
-            || (record
-                && (!record->width
-                    || visible(record->x, record->y, record->width / record->scale, record->height / record->scale)))
-            || (p.sheet
-                && visible(p.sheet->art.x, p.sheet->art.y, p.sheet->art.width / p.sheet->cols / p.sheet->art.scale,
-                    p.sheet->art.height / p.sheet->rows / p.sheet->art.scale));
+        if (base && intersects(p, p.sprite->anchorX - adjust, p.sprite->anchorY - adjust, base->w, base->h))
+            return true;
+        if (p.sheet
+            && intersects(p, p.sheet->art.x, p.sheet->art.y, p.sheet->art.width / p.sheet->cols / p.sheet->art.scale,
+                p.sheet->art.height / p.sheet->rows / p.sheet->art.scale))
+            return true;
+        if (!record || record->packIndex >= hd.packs.size()) return false;
+        int w = record->width, h = record->height;
+        if (!w)
+        {
+            const auto& sizes = hd.packs[record->packIndex].dimensions;
+            const auto it = sizes.find(record->image);
+            // Even without a size, a picture and its shadow start at its top edge.
+            if (it == sizes.end()) return p.y - originY - record->y < area.y + area.h;
+            w = it->second.x;
+            h = it->second.y;
+        }
+        w /= record->scale;
+        h /= record->scale;
+        const int halo = withEnvironment ? h : 0;
+        return intersects(p, record->x + halo, record->y, w + 2 * halo, h + 2 * halo);
     };
     auto visible = placements | std::views::filter(onPage);
     hd.prefetch(visible,
@@ -946,7 +957,17 @@ void TerrainCache::resolve(
             src.x = p.col * src.w;
             src.y = p.row * src.h;
         }
-        if (!draw.hd.image && record) draw.hd = hd.sample(*record, x, y, true);
+        if (!draw.hd.image && record)
+        {
+            draw.hd = hd.sample(*record, x, y, true);
+            if (draw.hd.image && !record->width)
+            {
+                const int divisor = record->scale / draw.hd.scale;
+                hd.packs[record->packIndex].dimensions.try_emplace(
+                    record->image, draw.hd.source.w * divisor, draw.hd.source.h * divisor);
+                if (!onPage(p)) continue;
+            }
+        }
         if (!draw.hd.image)
         {
             if (!base || (adjust && base->w <= 1 && base->h <= 1)) continue;

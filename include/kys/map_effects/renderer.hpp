@@ -85,6 +85,8 @@ class Renderer
 public:
     explicit Renderer(bool backgroundJobs = true);
     ~Renderer();
+    // Different map objects select their own pages. Reset after editing a
+    // WorldMap in place or before releasing any borrowed sprite storage.
     void reset() noexcept;
     void setOverlayOpen(bool open);
     bool reduceTerrainDensity() const;

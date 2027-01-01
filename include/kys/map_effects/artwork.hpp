@@ -170,6 +170,9 @@ private:
         int version = 0;
         std::map<std::string, int> counts;
         std::map<std::string, std::vector<HdRecord>> indexes;
+        // Retain measured physical bounds across page eviction. Animation
+        // frames can share a record but have different image sizes.
+        std::unordered_map<std::string, SDL_Point> dimensions;
     };
 
     std::array<Source, SlotCount> packs;
