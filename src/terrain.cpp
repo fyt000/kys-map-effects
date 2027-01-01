@@ -6,15 +6,16 @@ namespace kys::map_effects
 {
 namespace
 {
-GroundMode addGround(TerrainCache& terrain, const scene::Grid* tiles, const SpriteGroup& sprites,
-    Point origin, bool battle, bool hd)
+GroundMode addGround(
+    TerrainCache& terrain, const scene::Grid* tiles, const SpriteGroup& sprites, Point origin, bool battle, bool hd)
 {
     const auto* base = sprites.empty() ? nullptr : sprites[0].hd;
     const bool blackBase = hd && base && (base->numberedTile || base->source == 752343475u);
     scene::Grid floor;
     const auto mode = expandGroundTiles(tiles, floor, blackBase);
     const int pad = hd && mode == GroundMode::Open ?
-        terrain.width / (2 * iso::tileWidth) + terrain.height / (2 * iso::tileHeight) + 2 : 0;
+        terrain.width / (2 * iso::tileWidth) + terrain.height / (2 * iso::tileHeight) + 2 :
+        0;
     for (int x = -pad; x <= scene::last + pad; ++x)
         for (int y = -pad; y <= scene::last + pad; ++y)
         {
@@ -77,8 +78,8 @@ void TerrainCache::buildScene(const scene::Tiles& tiles, int id, const SpriteGro
             const int n = mapPicture::decode(tiles[scene::Upper][i][j]);
             const bool mounted = wall > 0 && size_t(wall) < sprites.size() && size_t(n) < sprites.size()
                 && light.wallHanging(sprites[wall].hd, sprites[n].hd);
-            place(n, x, y - tiles[scene::UpperElevation][i][j], z,
-                mounted ? DrawLayer::Mounted : DrawLayer::Upper, scene::index(i, j));
+            place(n, x, y - tiles[scene::UpperElevation][i][j], z, mounted ? DrawLayer::Mounted : DrawLayer::Upper,
+                scene::index(i, j));
         }
         int event = tiles[scene::Event][i][j];
         if (events && unsigned(event) < scene::eventSlots) addEvent(event, x, y - rise, z);
@@ -112,8 +113,7 @@ void TerrainCache::buildBattle(const battle::Terrain& tiles, const SpriteGroup& 
             if (!scene::valid(i, j)) continue;
             const int x = origin.x + iso::x(i, j), y = origin.y + iso::y(i, j);
             const int floor = mapPicture::decode(tiles[scene::Ground][i][j]);
-            if (!expand && floor > 0 && size_t(floor) < sprites.size())
-                add({ &sprites[floor], x, y, 0, false, false });
+            if (!expand && floor > 0 && size_t(floor) < sprites.size()) add({ &sprites[floor], x, y, 0, false, false });
             const int wall = mapPicture::decode(tiles[scene::Building][i][j]);
             if (wall > 0 && size_t(wall) < sprites.size())
                 add({ &sprites[wall], x, y, scene::depth(i, j), true, true, DrawLayer::Building });

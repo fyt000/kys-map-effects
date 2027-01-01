@@ -29,4 +29,6 @@ public:
 };
 }
 
-template <> struct std::is_error_code_enum<kys::map_effects::ErrorCode> : std::true_type { };
+template <> struct std::is_error_code_enum<kys::map_effects::ErrorCode> : std::true_type
+{
+};

@@ -54,8 +54,7 @@ template <class Index> void readIndex(const std::string& path, Index& index)
 {
     auto raw = detail::readFile(path, 8 * 1024 * 1024);
     if (!raw) throw Error(raw.error(), path);
-    if (glz::read_json(index, *raw) || index.version <= 0)
-        throw Error(ErrorCode::InvalidMetadata, path);
+    if (glz::read_json(index, *raw) || index.version <= 0) throw Error(ErrorCode::InvalidMetadata, path);
     if (index.version != 1)
         throw Error(ErrorCode::UnsupportedVersion, path + " (version " + std::to_string(index.version) + ")");
 }
@@ -85,7 +84,10 @@ void addFinishes(const std::vector<Interior>& input, std::vector<Binding>& bank)
     for (const auto& item : input)
     {
         const auto found = std::ranges::find(finishes, item.finish);
-        if (found == finishes.end()) { throw Error(ErrorCode::InvalidMetadata, "Unknown interior finish: " + item.finish); }
+        if (found == finishes.end())
+        {
+            throw Error(ErrorCode::InvalidMetadata, "Unknown interior finish: " + item.finish);
+        }
         const Finish finish = Finish(found - finishes.begin());
         if (size_t(item.id) >= bank.size() || finish == Finish::Plain)
         {

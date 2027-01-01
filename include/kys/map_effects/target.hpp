@@ -34,11 +34,15 @@ public:
     virtual ~MapTarget() = default;
     RenderStats stats;
     virtual void submit(const PageView& frame) = 0;
+
     // Contacts belong to the renderer's current battle page. Use them only
     // when compositing actors for this frame, before another draw or reset.
     virtual void setBattleContacts(Environment*, const EnvironmentOptions&) { }
+
     virtual void stageMapPage(SDL_Surface*, SDL_Rect, uint64_t) { }
+
     virtual bool canStagePage(uint64_t) const { return false; }
+
     virtual bool pageStaged(uint64_t) const { return false; }
 };
 }

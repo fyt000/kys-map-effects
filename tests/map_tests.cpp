@@ -17,8 +17,7 @@ int localReads = 0, remoteReads = 0;
 
 std::optional<std::string> fixture(const std::string& path)
 {
-    if (path == "test/resource/pack.json")
-        return R"({"version":2,"logicalTile":[36,18],"banks":{"world":3}})";
+    if (path == "test/resource/pack.json") return R"({"version":2,"logicalTile":[36,18],"banks":{"world":3}})";
     if (path == "test/resource/mmap/index.json")
         return R"({"version":1,"bank":"world","sprites":[
             {"id":2,"x":0,"y":0,"scale":1,"image":"mmap/2.png"},
@@ -29,9 +28,8 @@ std::optional<std::string> fixture(const std::string& path)
     {
         ++localReads;
         // One RGB pixel, decoded by SDL_image without any external files.
-        const unsigned char bmp[58] = {
-            'B','M',58,0,0,0,0,0,0,0,54,0,0,0,40,0,0,0,1,0,0,0,1,0,0,0,1,0,24
-        };
+        const unsigned char bmp[58]
+            = { 'B', 'M', 58, 0, 0, 0, 0, 0, 0, 0, 54, 0, 0, 0, 40, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 24 };
         return std::string(reinterpret_cast<const char*>(bmp), sizeof(bmp));
     }
     return std::string{ };
@@ -81,8 +79,9 @@ void terrainTest()
     cache.updateEvents(sprites, events);
     MapPlan plan;
     cache.resolve(plan, pack, { -160, 0, 320, 360 }, 0, 0, { }, false);
-    check(plan.draws.size() == 2 && plan.draws.front().layer == DrawLayer::Building &&
-        plan.draws.back().layer == DrawLayer::Event, "incorrect event order");
+    check(plan.draws.size() == 2 && plan.draws.front().layer == DrawLayer::Building
+            && plan.draws.back().layer == DrawLayer::Event,
+        "incorrect event order");
     check(plan.draws.front().y == iso::y(10, 11) - 6 && plan.draws.back().y == plan.draws.front().y,
         "event and supporting wall disagree on elevation");
     events[3][scene::EventPicture] = 0;
@@ -94,8 +93,9 @@ void terrainTest()
     field[scene::Building][9][8] = 4;
     cache.buildBattle(field, sprites, pack, environment);
     cache.resolve(plan, pack, { -160, 0, 320, 360 }, 0, 0, { }, false);
-    check(plan.draws.size() == 1 && plan.draws.front().depth == scene::depth(9, 8) &&
-        plan.draws.front().building && plan.draws.front().blocks, "incorrect battle depth");
+    check(plan.draws.size() == 1 && plan.draws.front().depth == scene::depth(9, 8) && plan.draws.front().building
+            && plan.draws.front().blocks,
+        "incorrect battle depth");
     check(scene::depth(2, 3) > scene::depth(3, 2), "incorrect diagonal order");
 }
 
@@ -132,11 +132,7 @@ void targetTest()
     try
     {
         target.submit({ page, { 0, 0, 32, 16 } });
-    }
-    catch (const Error& error)
-    {
-        failed = error.code() == ErrorCode::RenderFailed;
-    }
+    } catch (const Error& error) { failed = error.code() == ErrorCode::RenderFailed; }
     SDL_UnlockSurface(page);
     check(failed, "SDL failure was not reported as RenderFailed");
 }
@@ -150,8 +146,7 @@ int main()
         terrainTest();
         targetTest();
         return 0;
-    }
-    catch (const std::exception& e)
+    } catch (const std::exception& e)
     {
         std::fprintf(stderr, "%s (%s)\n", e.what(), SDL_GetError());
         return 1;

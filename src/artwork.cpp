@@ -47,8 +47,7 @@ std::expected<std::string, ErrorCode> readBytes(const ArtworkIO& io, const std::
     return detail::readFile(file, limit);
 }
 
-template <class T>
-std::expected<void, ErrorCode> readIndex(const ArtworkIO& io, const std::string& file, T& output)
+template <class T> std::expected<void, ErrorCode> readIndex(const ArtworkIO& io, const std::string& file, T& output)
 {
     auto json = readBytes(io, file, 16 * 1024 * 1024);
     if (!json) return std::unexpected(json.error());
@@ -148,11 +147,16 @@ void HdPack::open(
         if (manifest.version != 1 && manifest.version != 2)
         {
             if (required)
-                throw Error(ErrorCode::UnsupportedVersion, file + " (version " + std::to_string(manifest.version) + ")");
+                throw Error(
+                    ErrorCode::UnsupportedVersion, file + " (version " + std::to_string(manifest.version) + ")");
             return;
         }
         if (manifest.logicalTile != std::array{ iso::tileWidth, iso::tileHeight } || manifest.banks.empty()
-            || std::ranges::any_of(manifest.banks, [](const auto& bank) { return bank.second < 0; }))
+            || std::ranges::any_of(manifest.banks,
+                [](const auto& bank)
+                {
+                    return bank.second < 0;
+                }))
         {
             if (required) throw Error(ErrorCode::InvalidMetadata, file);
             return;
@@ -536,9 +540,9 @@ std::shared_ptr<SDL_Surface> HdPack::load(unsigned slot, const std::string& rela
         page.divisor = divisor;
         const auto path = packs[slot].root + relative;
         auto bytes = io.archive ? io.archive(path) : std::nullopt;
-        auto* image = !bytes ? loadSurfaceFromFile(path) :
+        auto* image = !bytes                          ? loadSurfaceFromFile(path) :
             bytes->empty() || bytes->size() > INT_MAX ? nullptr :
-            loadSurfaceFromMem(bytes->data(), int(bytes->size()));
+                                                        loadSurfaceFromMem(bytes->data(), int(bytes->size()));
         page.image = prepareImage(image, divisor);
         if (page.image) resident += size_t(page.image->pitch) * page.image->h;
     }
@@ -625,8 +629,7 @@ void TerrainCache::Plane::allocate()
 
 void TerrainCache::configure(int w, int h, int pixelsPerUnit)
 {
-    if (w <= 0 || h <= 0 || w > 8192 || h > 8192
-        || (pixelsPerUnit != 1 && pixelsPerUnit != 2 && pixelsPerUnit != 4))
+    if (w <= 0 || h <= 0 || w > 8192 || h > 8192 || (pixelsPerUnit != 1 && pixelsPerUnit != 2 && pixelsPerUnit != 4))
         throw Error(ErrorCode::InvalidArgument, "Terrain dimensions or density");
     deferred.reset();
     // Classic retains the original full-map depth grid. HD samples only a

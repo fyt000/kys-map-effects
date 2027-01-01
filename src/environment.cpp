@@ -4769,7 +4769,7 @@ void Environment::Impl::render(SDL_Surface* target, float sx, float sy, Forecast
         if (!ry || begin >= end || iy < cy - ry || iy >= cy + ry) return;
         const float dy = (iy + .5f - cy) / ry;
         const int start = side == 2 ? std::max(begin, (cx - rx - viewX) * 2) :
-                                     int(std::lower_bound(xx.begin() + begin, xx.begin() + end, cx - rx) - xx.begin());
+                                      int(std::lower_bound(xx.begin() + begin, xx.begin() + end, cx - rx) - xx.begin());
         for (int x = start; x < end; x += side)
         {
             const int ix = side == 2 ? viewX + x / 2 : xx[x];

@@ -52,7 +52,7 @@ fx::DrawResult drawWorld(fx::Renderer& renderer, fx::MapTarget& target,
 }
 ```
 
-Camera dimensions and pixel shifts are logical units. The density is 1, 2 or 4. An omitted actor draws the terrain alone. For scenes, pass `{ terrain, palette, origin }` and a `SceneActor` with the picture, depth, elevation and optional scripted position. For battles, draw the terrain first, then composite actors using the returned depth information.
+Camera dimensions and pixel shifts are logical units. The density is 1, 2 or 4. An omitted actor draws the terrain alone. For scenes, pass `{ terrain, palette, origin }` and a `SceneActor` with the picture, depth, elevation and optional scripted position. For battles, draw the terrain first. Call `renderer.bindBattleDepth(actor)` to attach the current full and coarse depth buffers and camera offset to each fighter or effect. It returns `false` if depth is unavailable.
 
 | Result | What the host should do |
 | --- | --- |
@@ -93,7 +93,7 @@ try {
 | `RenderFailed` | An SDL operation failed while preparing or submitting a frame |
 | `NotReady` | A preview depth buffer is not available yet |
 
-`previewDepth(width, height)` is non-throwing and returns `std::expected<DepthView, std::error_code>`. Check the result before reading the view. Retry `NotReady` and correct the requested crop for `InvalidArgument`. Automatic pack discovery skips unavailable optional packs. An explicitly requested pack either mounts completely or throws, leaving the object available for retry.
+`previewDepth(width, height)` is non-throwing and returns `std::expected<DepthView, std::error_code>`. Check the result before reading the view. Row `y` starts at `y * view.stride` in `view.samples`. Retry `NotReady` and correct the requested crop for `InvalidArgument`. Automatic pack discovery skips unavailable optional packs. An explicitly requested pack either mounts completely or throws, leaving the object available for retry.
 
 See [api_tests.cpp](tests/api_tests.cpp) for the public contract and [map_tests.cpp](tests/map_tests.cpp) for a working software target. The [modding guide](https://github.com/fyt000/kys-dragon/blob/main/docs/artwork/PORTING.md) explains the optional sidecars and image masks.
 

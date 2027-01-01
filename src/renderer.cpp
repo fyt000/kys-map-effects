@@ -97,13 +97,13 @@ std::optional<int> buildingDepth(const CachedSprite& sprite, int x, int y, HdPac
 }
 }
 
-std::vector<WorldPlacement> worldPlacements(const WorldMap& content, const SpriteGroup& sprites,
-    Camera camera, WorldLayers layers)
+std::vector<WorldPlacement> worldPlacements(
+    const WorldMap& content, const SpriteGroup& sprites, Camera camera, WorldLayers layers)
 {
     const auto [cx, cy, width, height, density, shift] = camera;
     const auto [actor, ground, marginX, marginY, biomes, art] = layers;
-    if (marginX < 0 || marginY < 0 || marginX > world::side || marginY > world::side
-        || width <= 0 || height <= 0 || width > 16384 || height > 16384)
+    if (marginX < 0 || marginY < 0 || marginX > world::side || marginY > world::side || width <= 0 || height <= 0
+        || width > 16384 || height > 16384)
         throw Error(ErrorCode::InvalidArgument, "World placement size or margin");
     std::vector<WorldPlacement> result, buildings;
     const int across = width / (2 * iso::tileWidth) + 3 + marginX, rows = height / (2 * iso::stepY) + 2 + marginY;
@@ -209,9 +209,8 @@ std::shared_ptr<const Layout> collect(
         return page;
     }
     const auto& sprites = source.sprites;
-    const auto list
-        = worldPlacements(*source.world, sprites, { cx, cy, width, height },
-            { .marginX = marginX, .marginY = marginY, .environment = &light, .artwork = &art });
+    const auto list = worldPlacements(*source.world, sprites, { cx, cy, width, height },
+        { .marginX = marginX, .marginY = marginY, .environment = &light, .artwork = &art });
     art.prefetchWorld(sprites, list);
     page->draws.reserve(list.size());
     for (const auto& [depth, id, x, y] : list)
@@ -401,7 +400,8 @@ struct Underlay
         const SDL_Rect crop{ (bounds.x - page.x) * scale, (bounds.y - page.y) * scale, bounds.w * scale,
             bounds.h * scale };
         allocate(surface, crop.w, crop.h);
-        if (!SDL_BlitSurface(src.surface, &crop, surface, nullptr)) throw Error(ErrorCode::RenderFailed, std::string("Render map page: ") + SDL_GetError());
+        if (!SDL_BlitSurface(src.surface, &crop, surface, nullptr))
+            throw Error(ErrorCode::RenderFailed, std::string("Render map page: ") + SDL_GetError());
         if (scene)
         {
             blocks.resize(size_t(crop.w) * crop.h);
@@ -1223,8 +1223,8 @@ struct Renderer::Impl
     }
 
     bool render(const Source& source, const Environment& environment, const EnvironmentOptions& settings,
-        MapTarget& presenter, int cx, int cy, int actor, int depth, int elevation, Point shift, int width,
-        int height, int density, bool backgroundJobs, std::optional<Point> scriptedActor = { }, bool defer = false)
+        MapTarget& presenter, int cx, int cy, int actor, int depth, int elevation, Point shift, int width, int height,
+        int density, bool backgroundJobs, std::optional<Point> scriptedActor = { }, bool defer = false)
     {
         if (!environment.active() || width < 512 || height < 288) return false;
         HdDraw player;
@@ -1288,7 +1288,7 @@ Renderer::Renderer(bool backgroundJobs) : backgroundJobs(backgroundJobs) { }
 
 Renderer::~Renderer() = default;
 
-void Renderer::reset() { impl.reset(); }
+void Renderer::reset() noexcept { impl.reset(); }
 
 // Stay at the lower density until invalidation. Probing 4x every few frames
 // would throw away the page cache and cause another visible stall.
@@ -1310,7 +1310,12 @@ bool Renderer::usesSprite(const CachedSprite& sprite) const
 {
     if (!impl) return false;
     for (const auto* page : { impl->front.page.get(), impl->next.page.get() })
-        if (page && std::ranges::any_of(page->draws, [&](const auto& tile) { return tile.sprite == &sprite; }))
+        if (page
+            && std::ranges::any_of(page->draws,
+                [&](const auto& tile)
+                {
+                    return tile.sprite == &sprite;
+                }))
             return true;
     return false;
 }
@@ -1335,14 +1340,16 @@ void validate(Camera camera)
 }
 }
 
-DrawResult Renderer::drawWorld(const WorldMap& map, const RenderContext& context, Camera camera, int picture, bool defer)
+DrawResult Renderer::drawWorld(
+    const WorldMap& map, const RenderContext& context, Camera camera, int picture, bool defer)
 {
     validate(camera);
     const auto [row, column, width, height, density, shift] = camera;
     if (!world::valid(row, column)) return DrawResult::Fallback;
     if (!impl) impl = std::make_unique<Impl>();
     if (!impl->render({ context.artwork, context.sprites, &map }, context.environment, context.options, context.target,
-            row, column, picture, actorDepth(row, column), 0, shift, width, height, density, backgroundJobs, { }, defer))
+            row, column, picture, actorDepth(row, column), 0, shift, width, height, density, backgroundJobs, { },
+            defer))
         return DrawResult::Fallback;
     return impl->front.page ? DrawResult::Ready : DrawResult::Pending;
 }
@@ -1353,9 +1360,10 @@ DrawResult Renderer::drawScene(TerrainView view, const RenderContext& context, C
     const auto [row, column, width, height, density, shift] = camera;
     if (!scene::valid(row, column) || actor.picture == scene::ceilingMarker) return DrawResult::Fallback;
     if (!impl) impl = std::make_unique<Impl>();
-    const bool drawn = impl->render({ context.artwork, context.sprites, nullptr, &view.terrain, view.origin,
-        &view.palette }, context.environment, context.options, context.target, row, column, actor.picture, actor.depth,
-        actor.elevation, shift, width, height, density, backgroundJobs, actor.position);
+    const bool drawn
+        = impl->render({ context.artwork, context.sprites, nullptr, &view.terrain, view.origin, &view.palette },
+            context.environment, context.options, context.target, row, column, actor.picture, actor.depth,
+            actor.elevation, shift, width, height, density, backgroundJobs, actor.position);
     return drawn ? DrawResult::Ready : DrawResult::Fallback;
 }
 
@@ -1364,19 +1372,29 @@ DrawResult Renderer::drawBattle(TerrainView view, const RenderContext& context, 
     validate(camera);
     if (!scene::valid(camera.row, camera.column)) return DrawResult::Fallback;
     if (!impl) impl = std::make_unique<Impl>();
-    const bool drawn = impl->renderBattle({ context.artwork, context.sprites, nullptr, &view.terrain, view.origin,
-        &view.palette, true }, context.environment, context.options, context.target, camera, backgroundJobs);
+    const bool drawn = impl->renderBattle(
+        { context.artwork, context.sprites, nullptr, &view.terrain, view.origin, &view.palette, true },
+        context.environment, context.options, context.target, camera, backgroundJobs);
     return drawn ? DrawResult::Ready : DrawResult::Fallback;
 }
 
-Renderer::BattleDepth Renderer::battleDepth() const
+bool Renderer::hasBattleDepth() const noexcept
+{ return impl && impl->kind == MapKind::Battle && impl->front.page && !impl->underlays[1 - impl->back].blocks.empty(); }
+
+bool Renderer::bindBattleDepth(HdDraw& draw) const noexcept
 {
-    if (!impl || impl->kind != MapKind::Battle || !impl->front.page) return { };
+    if (!hasBattleDepth()) return false;
     const auto& terrain = impl->underlays[1 - impl->back];
-    if (terrain.blocks.empty()) return { };
-    return { terrain.blocks.data(), terrain.coarseBlocks.empty() ? nullptr : terrain.coarseBlocks.data(),
-        terrain.bounds.w * impl->scale, terrain.bounds.h * impl->scale, terrain.coarseW, terrain.coarseH, impl->scale,
-        { impl->battleView.x - terrain.bounds.x, impl->battleView.y - terrain.bounds.y } };
+    draw.blocks = terrain.blocks.data();
+    draw.coarseBlocks = terrain.coarseBlocks.empty() ? nullptr : terrain.coarseBlocks.data();
+    draw.blockWidth = terrain.bounds.w * impl->scale;
+    draw.blockHeight = terrain.bounds.h * impl->scale;
+    draw.coarseWidth = terrain.coarseW;
+    draw.coarseHeight = terrain.coarseH;
+    draw.blockScale = impl->scale;
+    draw.blockX = impl->battleView.x - terrain.bounds.x;
+    draw.blockY = impl->battleView.y - terrain.bounds.y;
+    return true;
 }
 
 std::expected<DepthView, std::error_code> Renderer::previewDepth(int width, int height) const noexcept
@@ -1387,11 +1405,12 @@ std::expected<DepthView, std::error_code> Renderer::previewDepth(int width, int 
     if (!impl || !impl->front.page || impl->next.page || impl->background.prepared != impl->front.page)
         return std::unexpected(make_error_code(ErrorCode::NotReady));
     const auto& page = impl->background;
+    if (!page.surface || page.blocks.empty()) return std::unexpected(make_error_code(ErrorCode::NotReady));
     const int stride = page.surface->w;
-    if (page.blocks.empty() || width > stride || height > page.surface->h)
-        return std::unexpected(make_error_code(ErrorCode::InvalidArgument));
+    if (width > stride || height > page.surface->h) return std::unexpected(make_error_code(ErrorCode::InvalidArgument));
     const int x = (stride - width) / 2, y = (page.surface->h - height) / 2;
-    return DepthView{ page.blocks.data() + y * stride + x, stride };
+    const size_t count = size_t(height - 1) * stride + width;
+    return DepthView{ std::span(page.blocks).subspan(size_t(y) * stride + x, count), stride };
 }
 
 void Renderer::addBattleEffect(int x, int y, const EffectAccent& accent)

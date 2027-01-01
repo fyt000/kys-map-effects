@@ -6,7 +6,7 @@
 #include <expected>
 #include <memory>
 #include <optional>
-#include <utility>
+#include <span>
 #include <vector>
 
 namespace kys::map_effects
@@ -16,7 +16,7 @@ class TerrainCache;
 class MapTarget;
 
 // Positions are map cells in packed row/column order. Size and shift are
-// logical pixels. density is the number of raster pixels per logical pixel.
+// logical pixels. Density is 1, 2 or 4 raster pixels per logical pixel.
 struct Camera
 {
     int row = 0, column = 0;
@@ -48,20 +48,20 @@ struct SceneActor
     int picture = -1;
     int depth = 0;
     int elevation = 0;
-    std::optional<Point> position;   // Optional scripted (row, column) independent of the camera.
+    std::optional<Point> position;    // Optional scripted (row, column) independent of the camera.
 };
 
 enum class DrawResult
 {
-    Ready,       // A complete frame was submitted to the target.
-    Pending,     // A deferred first page is loading. Keep the outgoing frame.
-    Fallback     // Use the host's ordinary map drawing for this view.
+    Ready,      // A complete frame was submitted to the target.
+    Pending,    // A deferred first page is loading. Keep the outgoing frame.
+    Fallback    // Use the host's ordinary map drawing for this view.
 };
 
 struct DepthView
 {
-    const int16_t* data;
-    int stride;
+    std::span<const int16_t> samples;
+    int stride = 0;    // Distance between row starts, in samples.
 };
 
 // World ground is painted in traversal order, then buildings and traveller
@@ -75,50 +75,45 @@ struct WorldLayers
     HdPack* artwork = nullptr;    // Only needed for buildings with no indexed size.
 };
 
-[[nodiscard]] std::vector<WorldPlacement> worldPlacements(const WorldMap& map, const SpriteGroup& sprites,
-    Camera camera, WorldLayers layers = { });
+[[nodiscard]] std::vector<WorldPlacement> worldPlacements(
+    const WorldMap& map, const SpriteGroup& sprites, Camera camera, WorldLayers layers = { });
 
 // A single page cache, lighting clock, worker and presenter for travelling
 // through the world, scenes and battles. The sources differ only in placement and depth.
 class Renderer
 {
 public:
-    // Depth storage is borrowed until the next draw or reset.
-    struct BattleDepth
-    {
-        const int16_t* blocks{ };
-        const int16_t* coarseBlocks{ };
-        int width{ }, height{ }, coarseWidth{ }, coarseHeight{ }, scale{ };
-        Point offset{ };
-    };
-
     explicit Renderer(bool backgroundJobs = true);
     ~Renderer();
-    void reset();
+    void reset() noexcept;
     void setOverlayOpen(bool open);
     bool reduceTerrainDensity() const;
     // A picture of -1 draws terrain alone. Unavailable actors, disabled
     // effects or unsupported views return Fallback without submitting.
     // Only a transition with an outgoing frame should defer the first world draw.
-    [[nodiscard]] DrawResult drawWorld(const WorldMap& map, const RenderContext& context, Camera camera,
-        int picture = -1, bool defer = false);
-    [[nodiscard]] DrawResult drawScene(TerrainView view, const RenderContext& context, Camera camera,
-        SceneActor actor = { });
+    [[nodiscard]] DrawResult drawWorld(
+        const WorldMap& map, const RenderContext& context, Camera camera, int picture = -1, bool defer = false);
+    [[nodiscard]] DrawResult drawScene(
+        TerrainView view, const RenderContext& context, Camera camera, SceneActor actor = { });
     [[nodiscard]] DrawResult drawBattle(TerrainView view, const RenderContext& context, Camera camera);
-    [[nodiscard]] BattleDepth battleDepth() const;
+    [[nodiscard]] bool hasBattleDepth() const noexcept;
+    // Attach both depth grids and the current camera offset to this draw.
+    // False leaves the draw untouched. Consume it before the next draw or reset.
+    [[nodiscard]] bool bindBattleDepth(HdDraw& draw) const noexcept;
+
     // The returned crop is borrowed until the next draw or reset. A moving page
     // may return ErrorCode::NotReady. Invalid sizes return ErrorCode::InvalidArgument.
     [[nodiscard]] std::expected<DepthView, std::error_code> previewDepth(int width, int height) const noexcept;
     void addBattleFighter(SpriteDraw& draw, std::span<const std::array<float, 2>> feet);
     void addBattleEffect(int x, int y, const EffectAccent& accent);
-    Forecast forecast() const;
+    [[nodiscard]] Forecast forecast() const;
 
     Weather weather() const { return forecast().next; }
 
-    bool active() const;
+    [[nodiscard]] bool active() const;
     // Hosts with numbered animation sequences can skip invalidation when
     // none of their frames belong to the current or incoming page.
-    bool usesSprite(const CachedSprite& sprite) const;
+    [[nodiscard]] bool usesSprite(const CachedSprite& sprite) const;
 
 private:
     bool backgroundJobs;

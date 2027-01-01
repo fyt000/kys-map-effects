@@ -20,12 +20,9 @@ TextureHandle makeLightTexture(SDL_Renderer* device, bool halo, RenderStats& sta
         SDL_BLENDOPERATION_ADD, SDL_BLENDFACTOR_ZERO, SDL_BLENDFACTOR_ONE, SDL_BLENDOPERATION_ADD);
     TextureHandle light;
     light = SDL_CreateTexture(device, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, size, size);
-    if (!light || !SDL_SetTextureScaleMode(light, SDL_SCALEMODE_LINEAR))
-    {
-        return {};
-    }
+    if (!light || !SDL_SetTextureScaleMode(light, SDL_SCALEMODE_LINEAR)) { return { }; }
     if (!SDL_SetTextureBlendMode(light, screen) && (halo || !SDL_SetTextureBlendMode(light, SDL_BLENDMODE_ADD)))
-        return {};
+        return { };
     std::vector<Uint32> pixels(size * size);
     for (int y = 0; y < size; ++y)
         for (int x = 0; x < size; ++x)
@@ -34,7 +31,7 @@ TextureHandle makeLightTexture(SDL_Renderer* device, bool halo, RenderStats& sta
             const float f = std::max(0.f, 1 - u * u - v * v);
             pixels[y * size + x] = 0xff000000u | Uint32(std::lround(f * f * f * (halo ? f : 1.f) * 255)) * 0x010101u;
         }
-    if (!stats.update(light, nullptr, pixels.data(), size * 4)) { return {}; }
+    if (!stats.update(light, nullptr, pixels.data(), size * 4)) { return { }; }
     return light;
 }
 
@@ -59,8 +56,7 @@ bool drawHorizon(SDL_Renderer* renderer, SDL_Color sky, SDL_FRect output, Uint8 
         }
     }
     SDL_BlendMode previous;
-    if (!SDL_GetRenderDrawBlendMode(renderer, &previous)
-        || !SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND))
+    if (!SDL_GetRenderDrawBlendMode(renderer, &previous) || !SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND))
         return false;
     const bool ok = SDL_RenderGeometry(renderer, nullptr, vertices, (bands + 1) * 2, indices, bands * 6);
     SDL_SetRenderDrawBlendMode(renderer, previous);
@@ -74,7 +70,8 @@ void SdlMapTarget::drawAccent(const SpriteDraw& effect, uint8_t alpha)
     if (!accentTexture) return;
     for (bool sparks : { false, true })
     {
-        accentGeometry(effect, sparks, effect.clip, output.w / effect.clip.w, output.h / effect.clip.h, vertices, indices);
+        accentGeometry(
+            effect, sparks, effect.clip, output.w / effect.clip.w, output.h / effect.clip.h, vertices, indices);
         if (indices.empty()) continue;
         const float intensity = alpha / 255.f;
         for (auto& v : vertices)
@@ -85,17 +82,19 @@ void SdlMapTarget::drawAccent(const SpriteDraw& effect, uint8_t alpha)
             v.color.g *= intensity;
             v.color.b *= intensity;
         }
-        check(SDL_RenderGeometry(device, accentTexture, vertices.data(), int(vertices.size()), indices.data(), int(indices.size())));
+        check(SDL_RenderGeometry(
+            device, accentTexture, vertices.data(), int(vertices.size()), indices.data(), int(indices.size())));
     }
 }
 
 void SdlMapTarget::drawFighter(SpriteDraw& actor, SDL_Color tint, uint8_t alpha)
 {
-    // The host owns the order of combatants. Use Dragon's actual contact
-    // field for this pose, then composite its silhouette against map depth.
+    // The host orders the combatants. Paint the pose's contact shadow
+    // before compositing the silhouette against the current map depth.
     if (!contacts || !canvas || !actor.hd.image) return;
     const auto& hd = actor.hd;
     const int k = actor.blockScale;
+    if (k <= 0 || hd.scale <= 0) throw Error(ErrorCode::InvalidArgument, "Fighter or depth scale");
     const SDL_Rect bounds{ 0, 0, canvas->w, canvas->h };
     SDL_Rect area{ (actor.x - hd.x) * k, (actor.y - hd.y) * k, hd.source.w * k / hd.scale, hd.source.h * k / hd.scale };
     const auto box = contacts->gpuBattleContacts(lighting).fighterBounds;
@@ -192,7 +191,8 @@ void SdlMapTarget::submit(const PageView& frame)
         SDL_BlendMode old;
         check(SDL_GetRenderDrawBlendMode(renderer, &old));
         check(SDL_SetRenderDrawBlendMode(renderer, blend));
-        bool ok = SDL_RenderGeometry(renderer, image, vertices.data(), int(vertices.size()), indices.data(), int(indices.size()));
+        bool ok = SDL_RenderGeometry(
+            renderer, image, vertices.data(), int(vertices.size()), indices.data(), int(indices.size()));
         SDL_SetRenderDrawBlendMode(renderer, old);
         check(ok);
     };

@@ -14,23 +14,28 @@ class SdlMapTarget final : public MapTarget
 {
 public:
     explicit SdlMapTarget(SDL_Renderer& renderer) : device(&renderer) { }
+
     SDL_Renderer& renderer() const noexcept { return *device; }
+
     void submit(const PageView& frame) override;
+
     void setBattleContacts(Environment* environment, const EnvironmentOptions& options) override
     {
         contacts = environment;
         lighting = options;
     }
+
     void drawFighter(SpriteDraw& actor, SDL_Color tint, uint8_t alpha);
     void drawAccent(const SpriteDraw& effect, uint8_t alpha);
     // A continuously moving battle camera may lie between two cell centers.
-    SDL_FRect output{};
+    SDL_FRect output{ };
+
 private:
     SDL_Renderer* const device;
     SurfaceHandle canvas;
     TextureHandle texture, rainTexture, nightTexture, accentTexture;
     bool triedNightBlend = false;
-    SDL_Rect previous{};
+    SDL_Rect previous{ };
     uint64_t pageId = 0, actorId = 0;
     std::vector<SDL_Vertex> vertices;
     std::vector<int> indices;

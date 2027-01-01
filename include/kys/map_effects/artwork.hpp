@@ -75,12 +75,14 @@ class HdPack
 {
 public:
     HdPack() = default;
+
     explicit HdPack(ArtworkIO io) : io(std::move(io)) { }
+
     // With no path, discover optional packs under mod. An empty path
     // disables them. Explicit paths must load or throw Error. Once mounted
     // the pack owns its records for its lifetime, including across trim().
-    void open(const std::string& mod, const std::optional<std::string>& path = std::nullopt, const CombatArtwork& combat = { },
-        int firstStance = 2553, int stanceEnd = 3501);
+    void open(const std::string& mod, const std::optional<std::string>& path = std::nullopt,
+        const CombatArtwork& combat = { }, int firstStance = 2553, int stanceEnd = 3501);
 
     bool enabled() const
     { return hasBase() || !packs[Fighters].root.empty() || !packs[Vfx].root.empty() || !packs[Portraits].root.empty(); }
@@ -234,8 +236,8 @@ public:
     // with updateEvents(). Only visual ground extends beyond the map edges.
     void buildScene(const scene::Tiles& tiles, int id, const SpriteGroup& sprites, const HdPack& art,
         Environment& light, Point origin = { }, bool expand = true, bool events = true);
-    void buildBattle(const battle::Terrain& tiles, const SpriteGroup& sprites, const HdPack& art,
-        Environment& light, Point origin = { }, bool expand = true, bool lighting = true);
+    void buildBattle(const battle::Terrain& tiles, const SpriteGroup& sprites, const HdPack& art, Environment& light,
+        Point origin = { }, bool expand = true, bool lighting = true);
     void begin(bool animated);
 
     void add(Placement p) { placements.push_back(p); }
