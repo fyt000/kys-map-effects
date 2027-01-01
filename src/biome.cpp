@@ -265,21 +265,30 @@ Kit::Kit(std::string root)
         }
         slots[bits] = int(i);
     }
-    masks = readImage(root + "masks.png", atlas::maskWidth, 0);
+    // Channels encode material IDs, heights and contact data. Distribution
+    // uses lossless WebP. Older kits can still supply individual PNG fields.
+    auto texture = [&](const char* name)
+    {
+        const auto stem = root + name;
+        const auto webp = stem + ".webp";
+        return detail::exists(webp) ? webp : stem + ".png";
+    };
+    const auto maskFile = texture("masks");
+    masks = readImage(maskFile, atlas::maskWidth, 0);
     if (std::ranges::any_of(index.world,
             [](const auto& item)
             {
                 return item.relief[2] != 0;
             }))
     {
-        relief = readImage(root + "relief.png", atlas::maskWidth, 0);
+        relief = readImage(texture("relief"), atlas::maskWidth, 0);
     }
     const auto* codes = argbRow(masks.get(), masks->h - 1);
     for (int i = 0; i < Count; ++i)
     {
         if (codes[i] != (0xff000000u | uint32_t(i * 0x10101)))
         {
-            throw Error(ErrorCode::InvalidImage, root + "masks.png (decoder changed material colors)");
+            throw Error(ErrorCode::InvalidImage, maskFile + " (decoder changed material colors)");
         }
     }
     for (int y = 0; y < masks->h - 1; ++y)
@@ -289,29 +298,29 @@ Kit::Kit(std::string root)
         {
             if ((line[x] & 255) >= Count || (line[x] & 0xffffff) != (line[x] & 255) * 0x10101)
             {
-                throw Error(ErrorCode::InvalidImage, root + "masks.png (unknown material code)");
+                throw Error(ErrorCode::InvalidImage, maskFile + " (unknown material code)");
             }
         }
     }
-    rims = readImage(root + "rims.png", atlas::rimCols * atlas::rimWidth, atlas::rimRows * atlas::rimHeight);
-    lotus = readImage(root + "lotus.png", atlas::lotusSide * atlas::lotusWidth, atlas::lotusSide * atlas::lotusHeight);
+    rims = readImage(texture("rims"), atlas::rimCols * atlas::rimWidth, atlas::rimRows * atlas::rimHeight);
+    lotus = readImage(texture("lotus"), atlas::lotusSide * atlas::lotusWidth, atlas::lotusSide * atlas::lotusHeight);
     constexpr int accentWidth = atlas::accentSide * atlas::accentSize;
-    accents = readImage(root + "accents.png", accentWidth, accentWidth);
+    accents = readImage(texture("accents"), accentWidth, accentWidth);
     bind(index.world, world, MapKind::World);
     bind(index.scene, scene, MapKind::Scene);
     bind(index.battle, battle, MapKind::Battle);
-    fields.load(root + "meadow.png", fields.meadow);
-    fields.load(root + "dunes.png", fields.dunes);
-    fields.load(root + "powder.png", fields.powder);
-    fields.load(root + "waves.png", fields.waves);
-    fields.load(root + "canopy.png", fields.canopy);
-    fields.load(root + "cloud.png", fields.cloud);
-    fields.load(root + "glints.png", fields.glints);
-    fields.load(root + "mist.png", fields.mist);
-    fields.load(root + "ridges.png", fields.ridges);
-    fields.load(root + "frost.png", fields.frost);
-    fields.load(root + "foam.png", fields.foam);
-    fields.load(root + "puddles.png", fields.puddles);
+    fields.load(texture("meadow"), fields.meadow);
+    fields.load(texture("dunes"), fields.dunes);
+    fields.load(texture("powder"), fields.powder);
+    fields.load(texture("waves"), fields.waves);
+    fields.load(texture("canopy"), fields.canopy);
+    fields.load(texture("cloud"), fields.cloud);
+    fields.load(texture("glints"), fields.glints);
+    fields.load(texture("mist"), fields.mist);
+    fields.load(texture("ridges"), fields.ridges);
+    fields.load(texture("frost"), fields.frost);
+    fields.load(texture("foam"), fields.foam);
+    fields.load(texture("puddles"), fields.puddles);
     if (detail::exists(root + "interiors.json"))
     {
         InteriorIndex interiors;
@@ -319,11 +328,11 @@ Kit::Kit(std::string root)
         roomLighting = interiors.roomLighting;
         addFinishes(interiors.scene, scene);
         addFinishes(interiors.battle, battle);
-        fields.load(root + "embers.png", fields.embers);
-        fields.load(root + "slate.png", fields.slate);
-        fields.load(root + "ochre.png", fields.ochre);
-        fields.load(root + "crag.png", fields.crag);
-        if (interiors.basalt) { fields.load(root + "basalt.png", fields.basalt, 208); }
+        fields.load(texture("embers"), fields.embers);
+        fields.load(texture("slate"), fields.slate);
+        fields.load(texture("ochre"), fields.ochre);
+        fields.load(texture("crag"), fields.crag);
+        if (interiors.basalt) { fields.load(texture("basalt"), fields.basalt, 208); }
     }
     if (detail::exists(root + "surfaces.json"))
     {
@@ -336,7 +345,7 @@ Kit::Kit(std::string root)
         };
         if (std::ranges::any_of(surfaces.scene, hasPane) || std::ranges::any_of(surfaces.battle, hasPane))
         {
-            panes = readImage(root + "panes.png", atlas::maskWidth, 0);
+            panes = readImage(texture("panes"), atlas::maskWidth, 0);
         }
         addSurfaces(surfaces.scene, scene);
         addSurfaces(surfaces.battle, battle);
