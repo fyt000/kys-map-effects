@@ -54,6 +54,56 @@ void worldTest()
     check(pack.sample(sprites[1]).image && localReads == 1, "image was not cached");
 }
 
+void fighterTest()
+{
+    int reads = 0;
+    auto read = [&](const std::string& path) -> std::optional<std::string>
+    {
+        ++reads;
+        if (path == "test/resource/pack.json")
+            return R"({"version":2,"logicalTile":[36,18],"banks":{"fight/8":8,"fight/9":4,"fight/10":4,"fight/11":4,"fight/12":4}})";
+        if (path.ends_with("fight008/fightframe.ka")) return std::string("\0\0\1\0\0\0\0\0\1\0", 10);
+        if (path.ends_with("fight011/fightframe.ka")) return std::string(10, '\0');
+        if (path.ends_with("fightframe.ka")) return std::string("\1\0\0\0\0\0\0\0\0\0", 10);
+        if (path.ends_with("fight008/index.ka"))
+            return std::string("\xf8\xff\x04\0\x08\0\x0c\0", 8) + std::string(24, '\0');
+        if (path.ends_with("fight009/index.ka")) return std::string("\x0c\0\x14\0", 4) + std::string(12, '\0');
+        if (path.ends_with("fight009/anchors.json"))
+            return R"({"version":1,"bank":"fight/9","sprites":[
+                {"id":0,"x":0,"y":0,"image":"wrong.png","feet":[[1,2]]},{"id":1},{"id":2},{"id":3}]})";
+        if (path.ends_with("fight010/index.ka")) return std::string(5, '\0');
+        return std::string{ };
+    };
+    HdPack pack({ .archive = read });
+    pack.open("test/");
+    check(pack.hasNumberedFighters(), "numbered group discovery");
+    const auto basic = pack.numberedFighters(8);
+    check(basic.sprites.size() == 8 && basic.frames == std::array<int16_t, 5>{ 0, 1, 0, 0, 1 },
+        "two four-direction actions");
+    check(basic.sprites[0].hd->x == -3 && basic.sprites[0].hd->y == 0
+            && basic.sprites[1].hd->image == "fight/fight008/1.webp",
+        "signed physical offsets and standard image names");
+    const auto extra = pack.numberedFighters(9);
+    const auto* pose = extra.sprites.at(0).hd;
+    check(pose && pose->x == 2 && pose->y == 4 && pose->feet && pose->feet->front()[1] == 2
+            && pose->image == "fight/fight009/0.webp",
+        "contact sidecar changed standard group data");
+    const int cold = reads;
+    check(pack.numberedFighters(8).sprites[0].hd == basic.sprites[0].hd && reads == cold, "fighter reloaded");
+    check(pack.numberedFighters(7).sprites.empty(), "unregistered group acquired poses");
+    for (int head : { 10, 11, 12 })
+    {
+        try
+        {
+            (void)pack.numberedFighters(head);
+            check(false, "malformed registered fighter group accepted");
+        } catch (const Error& e)
+        {
+            check(e.code() == (head == 12 ? ErrorCode::NotFound : ErrorCode::InvalidMetadata), "wrong fighter error");
+        }
+    }
+}
+
 void terrainTest()
 {
     scene::Tiles tiles{ };
@@ -159,6 +209,7 @@ int main()
     try
     {
         worldTest();
+        fighterTest();
         terrainTest();
         targetTest();
         return 0;

@@ -69,6 +69,12 @@ Camera dimensions and pixel shifts are logical units. The density is 1, 2 or 4. 
 5. Construct [SdlMapTarget](include/kys/map_effects/sdl_target.hpp) with an `SDL_Renderer&` that outlives it. Set its `output` rectangle in destination pixels when the viewport changes. A host with a deferred render queue can implement [MapTarget](include/kys/map_effects/target.hpp). The data in `PageView` is borrowed during `submit`. Copy what the queue needs before returning.
 6. Keep the renderer across frames. Call `reset()` before changing sprite storage or releasing a pack. A depth view expires on the next draw or reset.
 
+### Numbered fighter groups
+
+For 4× packs, `HdPack::hasNumberedFighters()` selects the installed collection once. Load a head with `numberedFighters(head)` and retain its `FighterGroup` for the battle. Each of the five counts in `fightframe.ka` covers one direction. The four directions for a style are consecutive. An empty style has no animation.
+
+In `fight/fightNNN/`, `index.ka` supplies signed physical offsets for `0.webp`, `1.webp` and the remaining frames. Both tables use little-endian 16-bit words. Optional `anchors.json` supplies foot contacts. The pack owns the records borrowed by the returned sprites. A missing head has an empty group. Inconsistent counts, offsets or sidecars in a registered group raise `Error` with the filename.
+
 ### Handle failures
 
 Use [Error](include/kys/map_effects/error.hpp) for library failures. It derives from `std::system_error`, so existing handlers for `std::runtime_error` still work. Its category is `kys.map_effects`. Branch on `code()` and use `what()` for diagnostics. Exceptions from host callbacks and allocation failures propagate unchanged.

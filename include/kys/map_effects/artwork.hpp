@@ -5,6 +5,7 @@
 #include <kys/map_effects/colors.hpp>
 #include <kys/map_effects/sprite.hpp>
 #include <array>
+#include <cstdint>
 #include <map>
 #include <optional>
 #include <span>
@@ -71,6 +72,14 @@ struct HdTileset
     std::vector<HdRule> rules;
 };
 
+// One count per action, in frames per direction. Each action stores four
+// consecutive directions. The sprite records remain owned by the mounted pack.
+struct FighterGroup
+{
+    std::array<int16_t, 5> frames{ };
+    SpriteGroup sprites;
+};
+
 class HdPack
 {
 public:
@@ -98,6 +107,12 @@ public:
     // Metadata for engines that already have their own numbered texture
     // banks. A missing tile returns nullptr. The pack owns the result.
     [[nodiscard]] const HdRecord* numberedTile(MapKind kind, int id);
+
+    // Select the numbered format once at mount time. A head with no registered
+    // group has no attack poses. A malformed registered group throws Error.
+    [[nodiscard]] bool hasNumberedFighters() const { return fighterSource.has_value(); }
+
+    [[nodiscard]] FighterGroup numberedFighters(int head);
     void prefetchWorld(const SpriteGroup& sprites, std::span<const WorldPlacement> tiles) const;
     ArtworkStatus prepareUiImage(
         const HdRecord& record, std::string_view portrait = { }, Uint64* iconDeadline = nullptr) const;
@@ -159,6 +174,15 @@ private:
 
     std::array<Source, SlotCount> packs;
     int firstStance{ }, stanceEnd{ };
+
+    struct FighterBank
+    {
+        std::array<int16_t, 5> frames{ };
+        std::vector<HdRecord> poses;
+    };
+
+    std::optional<Slot> fighterSource;
+    std::map<int, FighterBank> fighterBanks;
     bool disableFighters{ }, disableVfx{ };
     std::map<std::string, std::vector<HdTileset>> sheets;
     std::unordered_map<std::string, Page> pages;

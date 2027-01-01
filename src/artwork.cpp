@@ -110,6 +110,12 @@ bool validArt(const HdRecord& r)
             || (imagePath(r.grid)
                 && (r.period == 2 || r.period == 4 || r.period == 8 || r.period == 16 || r.period == 32)));
 }
+
+int16_t signedWord(const std::string& table, size_t index)
+{
+    const auto* p = reinterpret_cast<const Uint8*>(table.data()) + 2 * index;
+    return int16_t(p[0] | p[1] << 8);
+}
 }
 
 const HdRecord* HdRecord::fighter(std::string_view key) const
@@ -227,6 +233,9 @@ void HdPack::open(
     stanceEnd = end;
     disableFighters = combat.noFighters;
     disableVfx = combat.noVfx;
+    const auto slot = packs[Fighters].root.empty() ? Base : Fighters;
+    if (!disableFighters && packs[slot].version == 2 && std::ranges::any_of(packs[slot].counts, isFightBank))
+        fighterSource = slot;
 }
 
 std::span<const HdRecord> HdPack::bank(Slot slot, const std::string& name)
@@ -270,6 +279,67 @@ std::span<const HdRecord> HdPack::bank(Slot slot, const std::string& name)
         }
     }
     return it->second;
+}
+
+FighterGroup HdPack::numberedFighters(int head)
+{
+    FighterGroup group;
+    if (!fighterSource || head < 0 || head > 9999) return group;
+    const auto name = std::format("fight/{}", head);
+    const auto slot = *fighterSource;
+    const auto& pack = packs[slot];
+    const auto count = pack.counts.find(name);
+    if (count == pack.counts.end()) return group;
+
+    auto found = fighterBanks.find(head);
+    if (found == fighterBanks.end())
+    {
+        FighterBank data;
+        const auto folder = std::format("fight/fight{:03}/", head);
+        const auto dir = pack.root + folder;
+        const auto timing = readBytes(io, dir + "fightframe.ka", 10);
+        if (!timing) throw Error(timing.error(), dir + "fightframe.ka");
+        if (timing->size() != 10) throw Error(ErrorCode::InvalidMetadata, dir + "fightframe.ka");
+        int total = 0;
+        for (size_t i = 0; i < data.frames.size(); ++i)
+        {
+            const auto n = signedWord(*timing, i);
+            if (n < 0 || n > 512) throw Error(ErrorCode::InvalidMetadata, dir + "fightframe.ka");
+            data.frames[i] = n;
+            total += 4 * n;
+        }
+        if (total == 0 || total != count->second) throw Error(ErrorCode::InvalidMetadata, dir + "fightframe.ka");
+        const auto offsets = readBytes(io, dir + "index.ka", 4 * total);
+        if (!offsets) throw Error(offsets.error(), dir + "index.ka");
+        if (offsets->size() != size_t(4 * total)) throw Error(ErrorCode::InvalidMetadata, dir + "index.ka");
+        HdBank index;
+        const auto contacts = readIndex(io, dir + "anchors.json", index);
+        if (!contacts && contacts.error() != ErrorCode::NotFound) throw Error(contacts.error(), dir + "anchors.json");
+        if (contacts && (index.version != 1 || index.bank != name || int(index.sprites.size()) != total))
+            throw Error(ErrorCode::InvalidMetadata, dir + "anchors.json");
+        index.sprites.resize(total);
+        for (int i = 0; i < total; ++i)
+        {
+            auto& r = index.sprites[i];
+            if (contacts && r.id != i) throw Error(ErrorCode::InvalidMetadata, dir + "anchors.json");
+            r.id = i;
+            r.packIndex = slot;
+            r.scale = 4;
+            r.image = folder + std::to_string(i) + ".webp";
+            const int x = signedWord(*offsets, 2 * i), y = signedWord(*offsets, 2 * i + 1);
+            if (x % 4 || y % 4) throw Error(ErrorCode::InvalidMetadata, dir + "index.ka");
+            r.x = x / 4 - 1;
+            r.y = y / 4 - 1;
+            if (!validArt(r)) throw Error(ErrorCode::InvalidMetadata, dir + "anchors.json");
+        }
+        data.poses = std::move(index.sprites);
+        found = fighterBanks.emplace(head, std::move(data)).first;
+    }
+    const auto& data = found->second;
+    group.frames = data.frames;
+    group.sprites.resize(data.poses.size());
+    for (size_t i = 0; i < data.poses.size(); ++i) group.sprites[i].hd = &data.poses[i];
+    return group;
 }
 
 const HdRecord* HdPack::numberedTile(MapKind kind, int id)
