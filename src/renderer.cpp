@@ -241,6 +241,7 @@ std::shared_ptr<const Layout> collect(
                 continue;
         }
         d.hd = art.sample(sprite, x, y, true);
+        if (rec && rec->animationFrames > 1 && d.hd.image) page->animationTick = art.animationTick();
         if (!d.hd.image)
         {
             if (!sprite.surface
@@ -763,6 +764,7 @@ struct Renderer::Impl
         int cx, int cy, bool backgroundJobs, bool defer = false)
     {
         const auto frameStart = SDL_GetTicksNS(), now = frameStart / 1'000'000;
+        source.art.setAnimationTime(settings.fixedTime.value_or(now));
         const auto render = [this, frameStart](bool drain)
         {
             const auto start = SDL_GetTicksNS();
@@ -907,7 +909,10 @@ struct Renderer::Impl
         const bool visible = front.contains(view);
         const bool preload = !visible || leaving();
         const auto sceneRevision = source.scene ? source.scene->revision() : 0;
-        const bool animated = source.scene && front.page && front.sceneRevision != sceneRevision;
+        const bool events = source.scene && front.page && front.sceneRevision != sceneRevision;
+        const bool frameDue
+            = front.page && front.page->animationTick && *front.page->animationTick != source.art.animationTick();
+        const bool animated = events || frameDue;
         // A fixed capture can advance its clock without moving the camera.
         // Relight the resident terrain synchronously at the requested time.
         const bool seek = settings.fixedTime && settings.fixedTime != front.settings.fixedTime;
@@ -963,8 +968,26 @@ struct Renderer::Impl
             cx = front.page->x;
             cy = front.page->y;
         }
+        if (source.world && parkedWorld && parkedWorld->animationTick
+            && *parkedWorld->animationTick != source.art.animationTick())
+            parkedWorld.reset();
         if (source.world && parkedWorld)
             next.page = std::move(parkedWorld);
+        else if (frameDue && !events && !preload && !shifted)
+        {
+            // The published page still owns the previous samples. Keep all
+            // positions and depth keys, changing only visible sequence frames.
+            auto page = std::make_shared<Layout>(*front.page);
+            page->animationTick = source.art.animationTick();
+            for (auto& tile : page->draws)
+            {
+                const auto* record = tile.sprite->hd;
+                if (!record || record->animationFrames < 2) continue;
+                const auto [x, y] = tile.cell();
+                if (auto hd = source.art.sample(*record, x, y, true); hd.image) tile.hd = std::move(hd);
+            }
+            next.page = std::move(page);
+        }
         else
             next.page = preload || animated || shifted ? collect(source, cx, cy, view.w, view.h, background.light) :
                                                          front.page;
@@ -980,7 +1003,7 @@ struct Renderer::Impl
                 std::clamp(to.y + padY, from.y, from.y + 2 * padY), view.w, view.h });
         }
         next.sceneRevision = sceneRevision;
-        if (animated && !preload && !next.page->usesLegacy && !front.page->usesLegacy
+        if (events && !frameDue && !preload && !next.page->usesLegacy && !front.page->usesLegacy
             && std::ranges::equal(front.page->draws, next.page->draws, sameTile))
         {
             // Only an off-page event advanced. Keep the published color,
@@ -1334,6 +1357,7 @@ bool Renderer::active() const
     if (impl->next.page) return true;
     if ((impl->front.rain || impl->liveCave) && !impl->overlayOpen) return true;
     const auto now = SDL_GetTicks();
+    if (auto tick = impl->front.page->animationTick; tick && *tick != now / HdPack::frameDuration) return true;
     return impl->lastMove && now >= impl->lastMove && now - impl->lastMove < 100;
 }
 

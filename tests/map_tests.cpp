@@ -2,6 +2,8 @@
 #include <kys/map_effects/cli.hpp>
 #include <algorithm>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <stdexcept>
 
 using namespace kys::map_effects;
@@ -58,10 +60,8 @@ void sharedMapTest()
 {
     auto read = [](const std::string& path) -> std::optional<std::string>
     {
-        if (path == "shared/pack.json")
-            return R"({"version":2,"logicalTile":[36,18],"banks":{"scene":1,"stances":1}})";
-        if (path == "split/pack.json")
-            return R"({"version":2,"logicalTile":[36,18],"banks":{"scene":1,"battle":1}})";
+        if (path == "shared/pack.json") return R"({"version":2,"logicalTile":[36,18],"banks":{"scene":1,"stances":1}})";
+        if (path == "split/pack.json") return R"({"version":2,"logicalTile":[36,18],"banks":{"scene":1,"battle":1}})";
         if (path.ends_with("smap/index.json"))
             return R"({"version":1,"bank":"scene","sprites":[{"id":1,"x":0,"y":1,"scale":4,"image":"smap/1.webp"}]})";
         if (path == "shared/fight/stances/index.json")
@@ -90,6 +90,47 @@ void sharedMapTest()
     check(!split.usesSceneTilesForBattle() && !split.numberedTile(MapKind::Battle, 1)
             && split.numberedTile(MapKind::Battle, 2),
         "an independent battle bank must preserve empty IDs");
+}
+
+void animationTest()
+{
+    namespace fs = std::filesystem;
+    const auto root = fs::temp_directory_path() / ("kys-map-animation-" + std::to_string(SDL_GetTicksNS()));
+    const auto dir = root / "smap";
+    check(fs::create_directories(dir), "temporary animation directory");
+    std::ofstream(root / "pack.json") << R"({"version":2,"logicalTile":[36,18],"banks":{"scene":2}})";
+    std::ofstream(dir / "index.json") << R"({"version":1,"bank":"scene","sprites":[
+        {"id":1,"x":0,"y":0,"scale":1,"image":"smap/1.png"},
+        {"id":2,"x":0,"y":0,"scale":1,"image":"smap/2_0.png"}]})";
+    for (const auto* name : { "1_0.png", "1_1.png", "1_3.png", "2_0.png", "2_1.png", "2.png" })
+        std::ofstream(dir / name, std::ios::binary) << *fixture("test/resource/mmap/1.png");
+    HdPack art;
+    art.open("", root.generic_string());
+    const auto* animated = art.numberedTile(MapKind::Scene, 1);
+    const auto* single = art.numberedTile(MapKind::Battle, 2);
+    check(animated && animated->image == "smap/1_0.png" && animated->animationFrames == 2,
+        "sequence must start at zero and stop at the first gap");
+    check(single && single->image == "smap/2.png" && !single->animationFrames, "single image must take precedence");
+    SpriteGroup sprites(3);
+    sprites[1].hd = animated;
+    TerrainCache cache;
+    cache.configure(64, 64, 1);
+    cache.begin(false);
+    cache.add({ &sprites[1], 8, 8, 0, false, false });
+    cache.finish();
+    auto draw = [&](uint64_t ms)
+    {
+        art.setAnimationTime(ms);
+        cache.render(art, MapKind::Battle, { }, { 0, 0, 64, 64 }, { });
+        return art.sample(*animated).image;
+    };
+    const auto first = draw(0);
+    const auto revision = cache.surfaceRevision();
+    check(first && cache.animated() && draw(99) == first && revision == cache.surfaceRevision(), "early redraw");
+    const auto second = draw(100);
+    check(second && second != first && revision < cache.surfaceRevision(), "stationary camera froze a sequence");
+    check(draw(200) == first && animated->image == "smap/1_0.png", "animation mutated the shared record");
+    fs::remove_all(root);
 }
 
 void fighterTest()
@@ -131,9 +172,8 @@ void fighterTest()
     const auto basic = pack.numberedFighters(8);
     check(basic.sprites.size() == 8 && basic.frames == std::array<int16_t, 5>{ 0, 1, 0, 0, 1 },
         "two four-direction actions");
-    check(basic.sprites[0].hd->x == -3 && basic.sprites[0].hd->y == 0
-            && basic.sprites[1].hd->x == -2 && basic.sprites[1].hd->y == 0
-            && basic.sprites[1].hd->image == "fight/fight008/1.webp",
+    check(basic.sprites[0].hd->x == -3 && basic.sprites[0].hd->y == 0 && basic.sprites[1].hd->x == -2
+            && basic.sprites[1].hd->y == 0 && basic.sprites[1].hd->image == "fight/fight008/1.webp",
         "logical pivots and standard image names");
     const auto extra = pack.numberedFighters(9);
     const auto* pose = extra.sprites.at(0).hd;
@@ -280,6 +320,7 @@ int main()
     {
         worldTest();
         sharedMapTest();
+        animationTest();
         fighterTest();
         terrainTest();
         targetTest();

@@ -69,6 +69,12 @@ Camera dimensions and pixel shifts are logical units. The density is 1, 2 or 4. 
 5. Construct [SdlMapTarget](include/kys/map_effects/sdl_target.hpp) with an `SDL_Renderer&` that outlives it. Set its `output` rectangle in destination pixels when the viewport changes. A host with a deferred render queue can implement [MapTarget](include/kys/map_effects/target.hpp). The data in `PageView` is borrowed during `submit`. Copy what the queue needs before returning.
 6. Keep the renderer across frames. Switching to a different `WorldMap` or `TerrainCache` selects a new page. Call `reset()` after editing a `WorldMap` in place and before changing sprite storage or releasing a pack. A depth view expires on the next draw or reset.
 
+### Numbered map animation
+
+A loose map group can contain `154.webp` or a sequence beginning with `154_0.webp`. The single file wins. A sequence stops at the first missing frame or after ten pictures. Use the same canvas and pivot throughout the sequence. One tile ID addresses the offsets, masks and biome data for every frame. There is no animation manifest.
+
+An archive host that already indexes texture groups sets `HdRecord::image` to the first frame and `animationFrames` to its count. A single image has a count of zero. `Renderer` samples the clock once per draw at 100 ms intervals. Use `fixedTime` for reproducible captures. For direct drawing, call `HdPack::setAnimationTime(ms)` before sampling the map. The samples retain the selected frame while a worker uses the previous one.
+
 ### Numbered fighter groups
 
 For 4× packs, `HdPack::hasNumberedFighters()` selects the installed collection once. Load a head with `numberedFighters(head)` and retain its `FighterGroup` for the battle. Each registered head has a `fight/fightNNN/anchors.json`. Its `frames` array gives the five action counts per direction. Store the four directions consecutively and use zero for a missing action.

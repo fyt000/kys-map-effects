@@ -93,11 +93,60 @@ bool imagePath(std::string_view path)
     if (path.starts_with("art/"))
         return path.find('/', 4) == slash
             && stem.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-") == stem.npos;
+    if (stem.ends_with("_0") && (path.starts_with("mmap/") || path.starts_with("smap/")))
+        return stem.size() > 2 && stem.find_first_not_of("0123456789") == stem.size() - 2;
     const auto suffix = stem.find('-');
     return suffix != 0 && stem.substr(0, suffix).find_first_not_of("0123456789") == stem.npos
         && (suffix == stem.npos
             || (suffix + 1 < stem.size()
                 && stem.substr(suffix + 1).find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-") == stem.npos));
+}
+
+// Snapshot loose filenames once. No frame probes during a draw, including on
+// the web where opening a lazy file could cause a network request. Archive
+// hosts already enumerate their own texture groups.
+using FileSet = std::unordered_set<std::string>;
+
+FileSet mapFiles(const std::string& path)
+{
+    FileSet files;
+    SDL_EnumerateDirectory(
+        path.c_str(),
+        [](void* data, const char*, const char* name)
+        {
+            static_cast<FileSet*>(data)->emplace(name);
+            return SDL_ENUM_CONTINUE;
+        },
+        &files);
+    return files;
+}
+
+void resolveTile(HdRecord& record, std::string_view folder, const FileSet& files)
+{
+    const auto id = std::to_string(record.id);
+    const auto extension = record.image.ends_with(".png") ? ".png" : ".webp";
+    const auto prefix = std::format("{}/{}", folder, id);
+    // An index may name the static tile or its first frame, never another ID.
+    if (record.image != prefix + extension && record.image != prefix + "_0" + extension)
+    {
+        record.image.clear();
+        return;
+    }
+    if (files.empty()) return;
+    if (!files.contains(id + extension))
+        while (record.animationFrames < 10
+            && files.contains(std::format("{}_{}{}", id, record.animationFrames, extension)))
+            ++record.animationFrames;
+    record.image = prefix + (record.animationFrames ? "_0" : "") + extension;
+}
+
+std::string framePath(const HdRecord& record, uint64_t tick)
+{
+    auto path = record.image;
+    const auto suffix = path.rfind("_0.");
+    if (suffix != path.npos && record.animationFrames > 1 && record.animationFrames <= 10)
+        path[suffix + 1] = char('0' + tick % record.animationFrames);
+    return path;
 }
 
 const std::string* imageFor(const HdRecord& record, std::string_view portrait)
@@ -153,8 +202,7 @@ std::expected<FighterAnchors, ErrorCode> parseFighterAnchors(std::string_view js
         auto& r = result.sprites[i];
         const auto stem = folder + std::to_string(i);
         if (r.image.empty()) r.image = stem + ".webp";
-        if (r.id != int(i) || r.scale != 4 || (r.image != stem + ".webp" && r.image != stem + ".png")
-            || !validArt(r))
+        if (r.id != int(i) || r.scale != 4 || (r.image != stem + ".webp" && r.image != stem + ".png") || !validArt(r))
             return std::unexpected(ErrorCode::InvalidMetadata);
         r.packIndex = 0;
     }
@@ -298,16 +346,19 @@ std::span<const HdRecord> HdPack::bank(Slot slot, const std::string& name)
         std::ranges::sort(index.sprites, { }, &HdRecord::id);
         if (std::ranges::adjacent_find(index.sprites, { }, &HdRecord::id) != index.sprites.end()) return { };
         const auto folder = name == "scene" ? "smap" : name == "world" ? "mmap" : name == "battle" ? "battle" : "";
+        const auto files = pack.version == 2 && !io.archive && (name == "scene" || name == "world") ?
+            mapFiles(pack.root + folder) :
+            FileSet{ };
         for (auto& record : index.sprites)
         {
             record.packIndex = slot;
+            record.animationFrames = 0;
             // MMAP also contains item icons and WMP contains fighter poses.
             // Only direct, numbered tiles participate in map ID lookup.
             record.numberedTile = pack.version == 2 && *folder
                 && !(name == "world" && record.image.starts_with("item/"))
                 && !(name == "battle" && record.image.starts_with("battle/stances/"));
-            if (record.numberedTile && !record.image.starts_with(std::format("{}/{}.", folder, record.id)))
-                record.image.clear();    // A stale index must never redirect a tile to a different ID.
+            if (record.numberedTile) resolveTile(record, folder, files);
             if (record.fighters)
                 for (auto& [key, pose] : *record.fighters)
                 {
@@ -344,8 +395,7 @@ FighterGroup HdPack::numberedFighters(int head)
         if (!json) throw Error(json.error(), path);
         auto data = parseFighterAnchors(*json, head);
         if (!data) throw Error(data.error(), path);
-        if (!data->frames || int(data->sprites.size()) != count->second)
-            throw Error(ErrorCode::InvalidMetadata, path);
+        if (!data->frames || int(data->sprites.size()) != count->second) throw Error(ErrorCode::InvalidMetadata, path);
         for (auto& record : data->sprites) record.packIndex = slot;
         found = fighterBanks.emplace(head, std::move(*data)).first;
     }
@@ -454,11 +504,20 @@ template <class Range, class Select> void HdPack::prefetch(Range&& placements, S
     {
         const auto* record = select(tile);
         if (!record || record->packIndex >= packs.size() || !seen.insert(record).second) continue;
-        for (const auto* path : { &record->image, &record->grid, &record->occlusion })
+        const auto queue = [&](const std::string& path)
         {
-            if (path->empty() || (record->packIndex == Base && pages.contains(*path))) continue;
-            paths += packs[record->packIndex].root + *path + '\n';
+            if (!path.empty() && !(record->packIndex == Base && pages.contains(path)))
+                paths += packs[record->packIndex].root + path + '\n';
+        };
+        if (record->animationFrames > 1)
+        {
+            queue(framePath(*record, animation));
+            queue(framePath(*record, animation + 1));
         }
+        else
+            queue(record->image);
+        queue(record->grid);
+        queue(record->occlusion);
     }
     if (!paths.empty()) io.request(paths, true);
 }
@@ -672,7 +731,8 @@ HdSample HdPack::sample(const HdRecord& r, int mapX, int mapY, bool variants, st
     if (!path || path->empty() || (r.scale != 1 && r.scale != 2 && r.scale != 4 && r.scale != 8)) return { };
     const int divisor = divisorFor(r.scale, outputDensity);
     const int scale = r.scale / divisor;
-    auto image = load(r.packIndex, *path, divisor);
+    auto image = r.animationFrames > 1 ? load(r.packIndex, framePath(r, animation), divisor) :
+                                         load(r.packIndex, *path, divisor);
     if (!image || image->w % scale || image->h % scale
         || (r.width && (image->w * divisor != r.width || image->h * divisor != r.height)))
         return { };
@@ -926,6 +986,7 @@ void TerrainCache::resolve(
     MapPlan& plan, HdPack& hd, SDL_Rect area, int originX, int originY, const DosPalette& palette, bool withEnvironment)
 {
     plan.draws.clear();
+    plan.animationTick.reset();
     plan.usesPalette = plan.usesLegacy = false;
     plan.palette = palette;
     const auto intersects = [&](const Placement& p, int x, int y, int w, int h)
@@ -990,6 +1051,7 @@ void TerrainCache::resolve(
         if (!draw.hd.image && record)
         {
             draw.hd = hd.sample(*record, x, y, true);
+            if (record->animationFrames > 1 && draw.hd.image) plan.animationTick = hd.animationTick();
             if (draw.hd.image && !record->width)
             {
                 const int divisor = record->scale / draw.hd.scale;
@@ -1145,7 +1207,7 @@ SDL_Rect TerrainCache::render(HdPack& hd, MapKind kind, const DosPalette& palett
     // A cached color layer may include the optional aquatic variants even
     // when the original placements and the camera have not changed.
     if (battle != (kind == MapKind::Battle) || decorated != bool(environment)
-        || (environment && !environment->hasScene()))
+        || (environment && !environment->hasScene()) || (animationTick && *animationTick != hd.animationTick()))
         viewport = { };
     if (!viewport.w || view.x < viewport.x || view.y < viewport.y || view.x + view.w > viewport.x + width
         || view.y + view.h > viewport.y + height)
@@ -1159,6 +1221,7 @@ SDL_Rect TerrainCache::render(HdPack& hd, MapKind kind, const DosPalette& palett
         deferred.reset();
         Page page{ { }, area };
         resolve(page.tiles, hd, area, origin.x, origin.y, palette, decorated);
+        animationTick = page.tiles.animationTick;
         if (environment) environment->beginScene(width, height, area.x, area.y);
         const bool depthOnly = gpu && !environment;
         rasterize(page, environment, depthOnly);

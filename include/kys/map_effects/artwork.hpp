@@ -49,6 +49,8 @@ struct HdRecord
     std::shared_ptr<std::map<std::string, HdRecord, std::less<>>> fighters;
     std::shared_ptr<WorldTileInfo> world;
     bool numberedTile = false;    // assigned by the loader, never taken from disk
+    // Zero for a single image. Otherwise image names frame zero (e.g. smap/154_0.webp).
+    unsigned animationFrames = 0;
     const HdRecord* fighter(std::string_view key) const;
 };
 
@@ -117,6 +119,14 @@ public:
     void setDensity(int density);
 
     int density() const { return outputDensity; }
+
+    // Freeze the file choice for one draw, including prefetch and all layers.
+    // Renderer sets this automatically. Direct renderers set it once per frame.
+    static constexpr uint64_t frameDuration = 100;
+
+    void setAnimationTime(uint64_t ms) { animation = ms / frameDuration; }
+
+    uint64_t animationTick() const { return animation; }
 
     void bind(
         const std::string& bank, const std::vector<int>& ends, const std::vector<uint8_t>& bytes, SpriteGroup& group);
@@ -202,7 +212,7 @@ private:
     static constexpr size_t budget = 96 * 1024 * 1024;
     size_t resident = 0;
     int outputDensity = 4;
-    uint64_t tick = 0;
+    uint64_t tick = 0, animation = 0;
     std::shared_ptr<SDL_Surface> load(unsigned slot, const std::string& relative, int divisor);
 };
 
@@ -243,6 +253,7 @@ struct MapPlan
     };
 
     std::vector<Tile> draws;
+    std::optional<uint64_t> animationTick;
     DosPalette palette{ };
     bool usesPalette{ }, usesLegacy{ };
     void queue(TileBatch& batch, const Target& target, Environment* environment, const HdDraw* actor = nullptr) const;
@@ -290,6 +301,8 @@ public:
     uint64_t layoutRevision() const { return layout; }
 
     uint64_t surfaceRevision() const { return surfaceRev; }
+
+    bool animated() const { return animationTick.has_value(); }
 
     SDL_Rect colorRegion(SDL_Rect view) const;
 
@@ -342,6 +355,7 @@ private:
     uint64_t generation{ }, layout{ }, surfaceRev{ };
     TileBatch batch;
     std::optional<Page> deferred;
+    std::optional<uint64_t> animationTick;
     void rasterize(const Page& page, Environment* environment, bool depthOnly);
     SDL_Rect viewport{ };
     bool decorated = false;
