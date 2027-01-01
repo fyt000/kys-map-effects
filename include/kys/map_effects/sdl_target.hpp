@@ -32,10 +32,9 @@ public:
 
 private:
     SDL_Renderer* const device;
-    SurfaceHandle canvas;
     TextureHandle texture, rainTexture, nightTexture, accentTexture;
     bool triedNightBlend = false;
-    SDL_Rect previous{ };
+    SDL_Rect previous{ }, previousActor{ };
     uint64_t pageId = 0, actorId = 0;
     std::vector<SDL_Vertex> vertices;
     std::vector<int> indices;

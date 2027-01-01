@@ -124,6 +124,14 @@ void targetTest()
     };
     check(pixel(0, 0) == 0xff000000 && pixel(4, 4) == 0xffff0000 && pixel(8, 7) == 0xff00ff00,
         "page, actor or target offset incorrect");
+    target.submit({ page, { 0, 0, 32, 16 }, actor, { 0, 0, 4, 4 }, { 8, 2, 4, 4 }, 1, { }, 2 });
+    check(SDL_FlushRenderer(renderer), "flush moving actor");
+    check(pixel(8, 7) == 0xffff0000 && pixel(13, 7) == 0xff00ff00, "previous actor was not restored");
+    check(target.stats.uploadBytes == (32 * 16 + 9 * 4) * 4, "actor motion uploaded the full page");
+    target.submit({ page, { 0, 0, 32, 16 }, nullptr, { }, { }, 1 });
+    check(SDL_FlushRenderer(renderer), "flush hidden actor");
+    check(pixel(13, 7) == 0xffff0000 && target.stats.uploadBytes == (32 * 16 + 9 * 4 + 4 * 4) * 4,
+        "removing the actor must restore only its area");
     check(drawHorizon(renderer, { 0, 0, 255, 255 }, target.output), "horizon");
     check(SDL_FlushRenderer(renderer), "flush horizon");
     check(pixel(0, 0) == 0xff000000 && (pixel(4, 4) & 255u) > 0 && pixel(4, 18) == 0xffff0000, "horizon bounds");
@@ -135,6 +143,14 @@ void targetTest()
     } catch (const Error& error) { failed = error.code() == ErrorCode::RenderFailed; }
     SDL_UnlockSurface(page);
     check(failed, "SDL failure was not reported as RenderFailed");
+    target.submit({ page, { 0, 0, 32, 16 }, nullptr, { }, { }, 1 });
+    check(target.stats.uploads == 4, "a failed texture write must invalidate the previous page");
+    failed = false;
+    try
+    {
+        target.submit({ page, { 1, 0, 32, 16 } });
+    } catch (const Error& error) { failed = error.code() == ErrorCode::InvalidArgument; }
+    check(failed, "invalid viewport was accepted");
 }
 }
 

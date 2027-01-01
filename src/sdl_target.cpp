@@ -91,11 +91,11 @@ void SdlMapTarget::drawFighter(SpriteDraw& actor, SDL_Color tint, uint8_t alpha)
 {
     // The host orders the combatants. Paint the pose's contact shadow
     // before compositing the silhouette against the current map depth.
-    if (!contacts || !canvas || !actor.hd.image) return;
+    if (!contacts || !texture || !actor.hd.image) return;
     const auto& hd = actor.hd;
     const int k = actor.blockScale;
     if (k <= 0 || hd.scale <= 0) throw Error(ErrorCode::InvalidArgument, "Fighter or depth scale");
-    const SDL_Rect bounds{ 0, 0, canvas->w, canvas->h };
+    const SDL_Rect bounds{ 0, 0, texture->w, texture->h };
     SDL_Rect area{ (actor.x - hd.x) * k, (actor.y - hd.y) * k, hd.source.w * k / hd.scale, hd.source.h * k / hd.scale };
     const auto box = contacts->gpuBattleContacts(lighting).fighterBounds;
     if (box.w && box.h)
@@ -106,9 +106,9 @@ void SdlMapTarget::drawFighter(SpriteDraw& actor, SDL_Color tint, uint8_t alpha)
     SDL_Rect clip;
     if (SDL_GetRectIntersection(&area, &bounds, &clip))
     {
-        if (!actors || actors->w != canvas->w || actors->h != canvas->h)
+        if (!actors || actors->w != texture->w || actors->h != texture->h)
         {
-            actors = SDL_CreateSurface(canvas->w, canvas->h, SDL_PIXELFORMAT_ARGB8888);
+            actors = SDL_CreateSurface(texture->w, texture->h, SDL_PIXELFORMAT_ARGB8888);
             check(actors.get());
         }
         if (!overlay || overlay->w < clip.w || overlay->h < clip.h)
@@ -121,14 +121,14 @@ void SdlMapTarget::drawFighter(SpriteDraw& actor, SDL_Color tint, uint8_t alpha)
         }
         check(SDL_FillSurfaceRect(actors, &clip, 0));
         contacts->paintContacts(actors, float(k), float(k), lighting, clip, Environment::ContactPass::Shadows);
-        actor.clip = { 0, 0, canvas->w / k, canvas->h / k };
+        actor.clip = { 0, 0, texture->w / k, texture->h / k };
         executeSprite(actor, actors, float(k), float(k), true);
         auto start = static_cast<const uint8_t*>(actors->pixels) + clip.y * actors->pitch + clip.x * 4;
         SDL_Rect region{ 0, 0, clip.w, clip.h };
         check(stats.update(overlay, &region, start, actors->pitch));
         check(SDL_SetTextureColorMod(overlay, tint.r, tint.g, tint.b));
         check(SDL_SetTextureAlphaMod(overlay, alpha));
-        const float sx = output.w / canvas->w, sy = output.h / canvas->h;
+        const float sx = output.w / texture->w, sy = output.h / texture->h;
         SDL_FRect src{ 0, 0, float(clip.w), float(clip.h) };
         SDL_FRect dst{ output.x + clip.x * sx, output.y + clip.y * sy, clip.w * sx, clip.h * sy };
         check(SDL_RenderTexture(device, overlay, &src, &dst));
@@ -139,7 +139,9 @@ void SdlMapTarget::drawFighter(SpriteDraw& actor, SDL_Color tint, uint8_t alpha)
 void SdlMapTarget::submit(const PageView& frame)
 {
     auto [page, view, patch, source, destination, revision, sky, patchRevision, rain, lights, lightView, cave] = frame;
-    if (!page || view.w <= 0 || view.h <= 0) throw Error(ErrorCode::InvalidArgument, "Empty page or viewport");
+    if (!page || view.w <= 0 || view.h <= 0 || view.x < 0 || view.y < 0 || view.x > page->w - view.w
+        || view.y > page->h - view.h)
+        throw Error(ErrorCode::InvalidArgument, "Invalid map viewport");
     if (output.w == 0 && output.h == 0)
     {
         int w, h;
@@ -154,8 +156,6 @@ void SdlMapTarget::submit(const PageView& frame)
     }
     if (!texture || texture->w != view.w || texture->h != view.h)
     {
-        canvas = SDL_CreateSurface(view.w, view.h, SDL_PIXELFORMAT_ARGB8888);
-        check(canvas.get());
         texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, view.w, view.h);
         check(texture.get());
         check(SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_NONE));
@@ -167,10 +167,40 @@ void SdlMapTarget::submit(const PageView& frame)
     // display sizes. Stationary maps need no uploads between lighting ticks.
     if (!revision || revision != pageId || patchRevision != actorId || !SDL_RectsEqual(&view, &previous))
     {
-        check(SDL_BlitSurface(page, &view, canvas, nullptr));
-        if (patch && source.w > 0 && source.h > 0) { check(SDL_BlitSurface(patch, &source, canvas, &destination)); }
-        if (lights && !nightTexture) { lights->paint(canvas, lightView); }
-        check(stats.update(texture, nullptr, canvas->pixels, canvas->pitch));
+        const SDL_Rect bounds{ 0, 0, view.w, view.h };
+        const bool softwareLights = lights && !nightTexture;
+        SDL_Rect area = bounds, current{ };
+        if (patch && source.w > 0 && source.h > 0)
+        {
+            const SDL_Rect actor{ destination.x, destination.y, source.w, source.h };
+            SDL_GetRectIntersection(&bounds, &actor, &current);
+        }
+        // Restore the previous actor as well as drawing the new one. CPU
+        // lamps need the full viewport for their world-to-screen transform.
+        if (revision && revision == pageId && SDL_RectsEqual(&view, &previous) && !softwareLights)
+        {
+            SDL_Rect dirty{ };
+            if (SDL_GetRectUnion(&previousActor, &current, &dirty) && !SDL_RectEmpty(&dirty)) area = dirty;
+        }
+
+        // A texture lock is write-only. Fill every pixel in the locked
+        // rectangle directly from the page before applying the actor.
+        SDL_Surface* surface = nullptr;
+        check(SDL_LockTextureToSurface(texture, &area, &surface));
+        ResourceHandle<SDL_Texture, SDL_UnlockTexture> lock;
+        lock = texture.get();
+        pageId = 0;    // Retry the full viewport if a blit fails after locking.
+        const SDL_Rect crop{ view.x + area.x, view.y + area.y, area.w, area.h };
+        check(SDL_BlitSurface(page, &crop, surface, nullptr));
+        if (!SDL_RectEmpty(&current))
+        {
+            destination.x -= area.x;
+            destination.y -= area.y;
+            check(SDL_BlitSurface(patch, &source, surface, &destination));
+        }
+        if (softwareLights) lights->paint(surface, lightView);
+        stats.uploaded(area.w, area.h);
+        previousActor = current;
         previous = view;
         pageId = revision;
         actorId = patchRevision;
