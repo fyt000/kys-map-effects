@@ -13,6 +13,7 @@
 #include <format>
 #include "read.hpp"
 #include <ranges>
+#include <sstream>
 #include <kys/map_effects/error.hpp>
 
 namespace kys::map_effects
@@ -302,18 +303,24 @@ FighterGroup HdPack::numberedFighters(int head)
         FighterBank data;
         const auto folder = std::format("fight/fight{:03}/", head);
         const auto dir = pack.root + folder;
-        const auto timing = readBytes(io, dir + "fightframe.ka", 10);
-        if (!timing) throw Error(timing.error(), dir + "fightframe.ka");
-        if (timing->size() != 10) throw Error(ErrorCode::InvalidMetadata, dir + "fightframe.ka");
+        const auto table = dir + "fightframe.txt";
+        auto timing = readBytes(io, table, 4096);
+        if (!timing) throw Error(timing.error(), table);
+        if (timing->starts_with("\xef\xbb\xbf")) timing->erase(0, 3);
+        std::istringstream input(std::move(*timing));
         int total = 0;
-        for (size_t i = 0; i < data.frames.size(); ++i)
+        // KYS-CPP lists only the actions present, in frames per direction.
+        while (input >> std::ws && !input.eof())
         {
-            const auto n = signedWord(*timing, i);
-            if (n < 0 || n > 512) throw Error(ErrorCode::InvalidMetadata, dir + "fightframe.ka");
-            data.frames[i] = n;
+            int slot, n;
+            char comma;
+            if (!(input >> slot >> comma >> n) || comma != ',' || unsigned(slot) >= data.frames.size()
+                || data.frames[slot] || n < 1 || n > 512)
+                throw Error(ErrorCode::InvalidMetadata, table);
+            data.frames[slot] = int16_t(n);
             total += 4 * n;
         }
-        if (total == 0 || total != count->second) throw Error(ErrorCode::InvalidMetadata, dir + "fightframe.ka");
+        if (total == 0 || total != count->second) throw Error(ErrorCode::InvalidMetadata, table);
         const auto offsets = readBytes(io, dir + "index.ka", 4 * total);
         if (!offsets) throw Error(offsets.error(), dir + "index.ka");
         if (offsets->size() != size_t(4 * total)) throw Error(ErrorCode::InvalidMetadata, dir + "index.ka");

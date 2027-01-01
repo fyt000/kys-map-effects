@@ -99,14 +99,19 @@ void fighterTest()
     {
         ++reads;
         if (path == "test/resource/pack.json")
-            return R"({"version":2,"logicalTile":[36,18],"banks":{"fight/8":8,"fight/9":4,"fight/10":4,"fight/11":4,"fight/12":4}})";
+            return R"({"version":2,"logicalTile":[36,18],"banks":{"fight/8":8,"fight/9":4,"fight/10":4,"fight/11":4,"fight/12":4,"fight/13":4,"fight/14":4}})";
         if (path == "poses/pack.json") return R"({"version":2,"logicalTile":[36,18],"banks":{"battle":1}})";
         if (path == "poses/battle/index.json")
             return R"({"version":1,"bank":"battle","sprites":[
                 {"id":2553,"x":0,"y":0,"scale":4,"image":"battle/stances/2553.webp"}]})";
-        if (path.ends_with("fight008/fightframe.ka")) return std::string("\0\0\1\0\0\0\0\0\1\0", 10);
-        if (path.ends_with("fight011/fightframe.ka")) return std::string(10, '\0');
-        if (path.ends_with("fightframe.ka")) return std::string("\1\0\0\0\0\0\0\0\0\0", 10);
+        if (path.ends_with("fight008/fightframe.txt")) return "\xef\xbb\xbf" "4, 1\r\n1,1";
+        if (path.ends_with("fight011/fightframe.txt")) return "0, 2\n";
+        if (path.ends_with("fight012/fightframe.txt")) return std::string{};
+        if (path.ends_with("fight012/fightframe.ka")) return std::string("\1\0\0\0\0\0\0\0\0\0", 10);
+        if (path.ends_with("fight012/index.ka")) return std::string(16, '\0');
+        if (path.ends_with("fight013/fightframe.txt")) return "5, 1";
+        if (path.ends_with("fight014/fightframe.txt")) return "1, 1\n2,";
+        if (path.ends_with("fightframe.txt")) return "0, 1\n";
         if (path.ends_with("fight008/index.ka"))
             return std::string("\xf8\xff\x04\0\xfe\xff\x05\0", 8) + std::string(24, '\0');
         if (path.ends_with("fight009/index.ka")) return std::string("\x0c\0\x14\0", 4) + std::string(12, '\0');
@@ -138,7 +143,7 @@ void fighterTest()
     const int cold = reads;
     check(pack.numberedFighters(8).sprites[0].hd == basic.sprites[0].hd && reads == cold, "fighter reloaded");
     check(pack.numberedFighters(7).sprites.empty(), "unregistered group acquired poses");
-    for (int head : { 10, 11, 12 })
+    for (int head : { 10, 11, 12, 13, 14 })
     {
         try
         {

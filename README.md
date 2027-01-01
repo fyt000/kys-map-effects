@@ -71,11 +71,11 @@ Camera dimensions and pixel shifts are logical units. The density is 1, 2 or 4. 
 
 ### Numbered fighter groups
 
-For 4× packs, `HdPack::hasNumberedFighters()` selects the installed collection once. Load a head with `numberedFighters(head)` and retain its `FighterGroup` for the battle. Each of the five counts in `fightframe.ka` covers one direction. The four directions for a style are consecutive. An empty style has no animation.
+For 4× packs, `HdPack::hasNumberedFighters()` selects the installed collection once. Load a head with `numberedFighters(head)` and retain its `FighterGroup` for the battle. Read `fightframe.txt` as one `style, count` pair per line. The count gives the frames per direction, with the four directions stored consecutively. Omitted styles have no animation.
 
 Dragon stores optional standing poses in `fight/stances/`. They are separate from terrain even when their IDs overlap. Call `bind("battle", {}, {}, actors)` on an empty sprite group to use numbered poses without a WMP archive. An overlay containing only standing poses leaves the base attack collection selected.
 
-In `fight/fightNNN/`, `index.ka` supplies signed physical offsets for `0.webp`, `1.webp` and the remaining frames. Both tables use little-endian 16-bit words. The renderer rounds each offset divided by four to the nearest logical pixel, with half steps rounded away from zero, then subtracts one for the zero-based pivot. Optional `anchors.json` supplies foot contacts. The pack owns the records borrowed by the returned sprites. A missing head has an empty group. Inconsistent counts, offsets or sidecars in a registered group raise `Error` with the filename.
+In `fight/fightNNN/`, `index.ka` supplies signed physical offsets for `0.webp`, `1.webp` and the remaining frames. Each offset is a pair of little-endian 16-bit words. The renderer rounds each offset divided by four to the nearest logical pixel, with half steps rounded away from zero, then subtracts one for the zero-based pivot. Optional `anchors.json` supplies foot contacts. The pack owns the records borrowed by the returned sprites. A missing head has an empty group. Inconsistent counts, offsets or sidecars in a registered group raise `Error` with the filename.
 
 ### Handle failures
 
