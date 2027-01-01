@@ -108,6 +108,17 @@ bool SdlPageStream::updateRegion(const PageView& map, SDL_Rect area, SDL_Rect ac
     return true;
 }
 
+int SdlPageStream::maxTextureSide(SDL_Renderer& renderer)
+{
+    if (!limit)
+    {
+        const auto props = SDL_GetRendererProperties(&renderer);
+        const auto maxSide = SDL_GetNumberProperty(props, SDL_PROP_RENDERER_MAX_TEXTURE_SIZE_NUMBER, 0);
+        limit = maxSide > 0 ? int(maxSide) : 4096;
+    }
+    return limit;
+}
+
 bool SdlPageStream::update(SDL_Renderer& renderer, const PageView& frame, RenderStats& stats)
 {
     const auto& view = frame.view;
@@ -118,12 +129,6 @@ bool SdlPageStream::update(SDL_Renderer& renderer, const PageView& frame, Render
         if (!validCrop(frame.patch, frame.source)) throw Error(ErrorCode::InvalidArgument, "Invalid actor patch");
         actor = { view.x + frame.destination.x, view.y + frame.destination.y, frame.source.w, frame.source.h };
     }
-    if (!limit)
-    {
-        const auto props = SDL_GetRendererProperties(&renderer);
-        const auto maxSide = SDL_GetNumberProperty(props, SDL_PROP_RENDERER_MAX_TEXTURE_SIZE_NUMBER, 0);
-        limit = maxSide > 0 ? int(maxSide) : 4096;
-    }
     if (next.revision && next.revision == frame.revision)
     {
         std::swap(current, next);
@@ -132,7 +137,7 @@ bool SdlPageStream::update(SDL_Renderer& renderer, const PageView& frame, Render
         previousActor = { };
     }
     SDL_Rect visible, overlap;
-    if (!current.fit(renderer, frame.page, view, limit, visible)) return false;
+    if (!current.fit(renderer, frame.page, view, maxTextureSide(renderer), visible)) return false;
     // A partial write must never be mistaken for a valid cached image.
     const auto old = std::exchange(current.revision, 0);
     if (old && old == frame.revision && SDL_GetRectIntersection(&current.uploaded, &visible, &overlap))
@@ -162,7 +167,7 @@ bool SdlPageStream::update(SDL_Renderer& renderer, const PageView& frame, Render
 }
 
 bool SdlPageStream::canStage(uint64_t revision) const
-{ return current.texture && (!revision || revision != failedRevision); }
+{ return current.texture && current.revision && (!revision || revision != failedRevision); }
 
 bool SdlPageStream::staged(uint64_t revision) const
 { return revision && next.revision == revision && next.uploaded.h == stagingHeight; }

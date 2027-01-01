@@ -71,6 +71,8 @@ Camera dimensions and pixel shifts are logical units. The density is 1, 2 or 4. 
 
 ### Streaming terrain to SDL
 
+Use `terrainDensity(output, view, target.maxTextureSide())` to choose the 2× or 4× raster for a physical output and logical viewport. This accounts for the linear filtering border and avoids 4× supersampling at up to 1080p on WebGL and machines with two or fewer available CPU cores. The artwork stays at 4×.
+
 `SdlMapTarget` keeps the current terrain on the GPU. A pan uploads the newly exposed strips and the changed traveller footprint. The renderer can also stage a predicted page over several frames. If the camera reaches it early, the first visible frame fills the missing rows. No game-side prefetch loop is needed.
 
 Hosts with a deferred drawing queue can use [SdlPageStream](include/kys/map_effects/sdl_page_stream.hpp) directly. Keep one stream per SDL renderer. Pass the current `PageView` to `update`, then draw `texture()` with `source()` as the source rectangle. The texture can be larger than the viewport. Draw weather, lamps and UI over that crop. Forward staging requests to `stage` once per frame and report `canStage` and `staged` to the map renderer. Destroy the stream before the SDL renderer.

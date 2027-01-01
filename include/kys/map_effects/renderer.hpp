@@ -15,6 +15,10 @@ class HdPack;
 class TerrainCache;
 class MapTarget;
 
+// Choose a 2x or 4x raster for a logical viewport and physical output.
+// A positive texture limit includes the filtering border on both sides.
+int terrainDensity(SDL_Point output, SDL_Point view, int maxTextureSide = 0);
+
 // Positions are map cells in packed row/column order. Size and shift are
 // logical pixels. Density is 1, 2 or 4 raster pixels per logical pixel.
 struct Camera

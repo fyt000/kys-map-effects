@@ -17,9 +17,13 @@ public:
 
     SDL_Renderer& renderer() const noexcept { return *device; }
 
+    int maxTextureSide() { return pages.maxTextureSide(*device); }
+
     void submit(const PageView& frame) override;
     void stageMapPage(SDL_Surface* page, SDL_Rect view, uint64_t revision) override;
-    bool canStagePage(uint64_t revision) const override;
+
+    bool canStagePage(uint64_t revision) const override { return pages.canStage(revision); }
+
     bool pageStaged(uint64_t revision) const override { return pages.staged(revision); }
 
     void setBattleContacts(Environment* environment, const EnvironmentOptions& options) override

@@ -10,6 +10,8 @@ namespace kys::map_effects
 class SdlPageStream
 {
 public:
+    int maxTextureSide(SDL_Renderer& renderer);
+
     // On success, render source() from texture() with linear filtering.
     // A driver failure returns false and leaves the SDL error for the host.
     [[nodiscard]] bool update(SDL_Renderer& renderer, const PageView& frame, RenderStats& stats);

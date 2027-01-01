@@ -40,6 +40,23 @@ int availableHardwareCores()
     return n ? int(n) : 1;
 }
 
+int terrainDensity(SDL_Point output, SDL_Point view, int maxTextureSide)
+{
+    if (output.x <= 2 * view.x && output.y <= 2 * view.y) return 2;
+    if (maxTextureSide > 0 && 4 * std::max(view.x, view.y) + 2 > maxTextureSide) return 2;
+    // At 1080p a 4x page quadruples the raster and upload cost on WebGL
+    // and low-core devices. Keep the 4x artwork and sample it at 2x.
+    if (output.x <= 1920 && output.y <= 1080)
+    {
+#if defined(__EMSCRIPTEN__) || defined(KYS_MAP_EFFECTS_SINGLE_THREADED)
+        return 2;
+#else
+        if (availableHardwareCores() <= 2) return 2;
+#endif
+    }
+    return 4;
+}
+
 namespace
 {
 constexpr int groundDepth = std::numeric_limits<int>::min();

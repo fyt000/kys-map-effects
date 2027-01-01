@@ -143,13 +143,8 @@ void SdlMapTarget::drawFighter(SpriteDraw& actor, SDL_Color tint, uint8_t alpha)
     contacts->clearFighters();
 }
 
-bool SdlMapTarget::canStagePage(uint64_t revision) const
-{ return pages.canStage(revision) && (!triedNightBlend || nightTexture); }
-
 void SdlMapTarget::stageMapPage(SDL_Surface* page, SDL_Rect view, uint64_t revision)
-{
-    if (canStagePage(revision)) pages.stage(*device, page, view, revision, stats);
-}
+{ pages.stage(*device, page, view, revision, stats); }
 
 void SdlMapTarget::submit(const PageView& frame)
 {

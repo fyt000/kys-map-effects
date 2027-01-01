@@ -319,6 +319,9 @@ void targetTest()
 
 void streamingTest()
 {
+    check(terrainDensity({ 1280, 720 }, { 640, 360 }) == 2, "2x output was supersampled");
+    check(terrainDensity({ 2560, 1440 }, { 1024, 576 }, 4096) == 2, "missing filter border at texture limit");
+    check(terrainDensity({ 2560, 1440 }, { 1024, 576 }, 4098) == 4, "4x crop fits with a border");
     SurfaceHandle page, screen;
     page = SDL_CreateSurface(1100, 820, SDL_PIXELFORMAT_ARGB8888);
     screen = SDL_CreateSurface(1024, 800, SDL_PIXELFORMAT_ARGB8888);
@@ -360,6 +363,8 @@ void streamingTest()
     target.stageMapPage(page, moved, 4);
     check(target.pageStaged(4) && draw(moved, 4) == strips, "complete prediction lost on handoff");
     check(draw(start, 0) == full && draw(start, 0) == full, "transient pages must always refresh");
+    check(!target.canStagePage(6), "a transient viewport should not hold up the next page");
+    check(draw(start, 5) == full && target.canStagePage(6), "staging did not resume after a transient frame");
 }
 }
 
