@@ -54,6 +54,44 @@ void worldTest()
     check(pack.sample(sprites[1]).image && localReads == 1, "image was not cached");
 }
 
+void sharedMapTest()
+{
+    auto read = [](const std::string& path) -> std::optional<std::string>
+    {
+        if (path == "shared/pack.json")
+            return R"({"version":2,"logicalTile":[36,18],"banks":{"scene":1,"stances":1}})";
+        if (path == "split/pack.json")
+            return R"({"version":2,"logicalTile":[36,18],"banks":{"scene":1,"battle":1}})";
+        if (path.ends_with("smap/index.json"))
+            return R"({"version":1,"bank":"scene","sprites":[{"id":1,"x":0,"y":1,"scale":4,"image":"smap/1.webp"}]})";
+        if (path == "shared/fight/stances/index.json")
+            return R"({"version":1,"bank":"stances","sprites":[
+                {"id":1,"x":0,"y":0,"scale":4,"image":"fight/stances/1.webp","source":3523407757}]})";
+        if (path == "split/battle/index.json")
+            return R"({"version":1,"bank":"battle","sprites":[{"id":2,"x":1,"y":2,"scale":4,"image":"battle/2.webp"}]})";
+        return std::string{ };
+    };
+    HdPack shared({ .archive = read });
+    shared.open("", "shared", { }, 1, 2);
+    const auto* tile = shared.numberedTile(MapKind::Scene, 1);
+    check(shared.usesSceneTilesForBattle() && tile && shared.numberedTile(MapKind::Battle, 1) == tile,
+        "scene and battle should use one record");
+    SpriteGroup actors(2);
+    shared.bind("battle", { 0, 1 }, { 0 }, actors);
+    check(actors[1].hd && actors[1].hd->image == "fight/stances/1.webp" && actors[1].hd != tile,
+        "a standing actor collided with a scene tile");
+    HdPack overlay({ .archive = read });
+    overlay.open("test/", std::nullopt, { .fighters = "shared" }, 1, 2);
+    actors[1].hd = nullptr;
+    overlay.bind("battle", { 0, 1 }, { 0 }, actors);
+    check(actors[1].hd && actors[1].hd->image == "fight/stances/1.webp", "standing pose overlay was ignored");
+    HdPack split({ .archive = read });
+    split.open("", "split");
+    check(!split.usesSceneTilesForBattle() && !split.numberedTile(MapKind::Battle, 1)
+            && split.numberedTile(MapKind::Battle, 2),
+        "an independent battle bank must preserve empty IDs");
+}
+
 void fighterTest()
 {
     int reads = 0;
@@ -234,6 +272,7 @@ int main()
     try
     {
         worldTest();
+        sharedMapTest();
         fighterTest();
         terrainTest();
         targetTest();

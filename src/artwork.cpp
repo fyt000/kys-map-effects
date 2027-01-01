@@ -64,6 +64,7 @@ std::string bankIndex(const std::string& bank, int version)
     {
         if (bank == "scene") return "smap/index.json";
         if (bank == "world") return "mmap/index.json";
+        if (bank == "stances") return "fight/stances/index.json";
         if (bank.starts_with("fight/")) return std::format("fight/fight{:0>3}/anchors.json", bank.substr(6));
     }
     return bank + "/index.json";
@@ -174,20 +175,20 @@ void HdPack::open(
             // A mod can use a standing pose pack before any attack is ready.
             // Reject a terrain-only WMP pack passed to the wrong switch.
             HdBank wmp;
-            const auto poses = manifest.banks.find("battle");
+            const auto poses = manifest.banks.find(manifest.banks.contains("stances") ? "stances" : "battle");
             if (poses == manifest.banks.end())
             {
                 if (required) throw Error(ErrorCode::InvalidMetadata, "No fighter bank in " + dir);
                 return;
             }
-            const auto index = dir + "battle/index.json";
+            const auto index = dir + bankIndex(poses->first, manifest.version);
             const auto loaded = readIndex(io, index, wmp);
             if (!loaded || wmp.version != 1)
             {
                 if (required) throw Error(loaded ? ErrorCode::UnsupportedVersion : loaded.error(), index);
                 return;
             }
-            if (wmp.bank != "battle" || int(wmp.sprites.size()) != poses->second
+            if (wmp.bank != poses->first || int(wmp.sprites.size()) != poses->second
                 || std::ranges::none_of(wmp.sprites,
                     [&](const auto& r)
                     {
@@ -231,6 +232,8 @@ void HdPack::open(
         && !mounts[Base].counts.contains("eft"))
         throw Error(ErrorCode::InvalidArgument, "Effect accents require an EFT pack");
     packs = std::move(mounts);
+    const auto& base = packs[Base];
+    sharedTerrain = base.version == 2 && base.counts.contains("scene") && !base.counts.contains("battle");
     firstStance = begin;
     stanceEnd = end;
     disableFighters = combat.noFighters;
@@ -351,7 +354,7 @@ const HdRecord* HdPack::numberedTile(MapKind kind, int id)
     {
     case MapKind::World: name = "world"; break;
     case MapKind::Scene: name = "scene"; break;
-    case MapKind::Battle: name = "battle"; break;
+    case MapKind::Battle: name = usesSceneTilesForBattle() ? "scene" : "battle"; break;
     default: throw Error(ErrorCode::InvalidArgument, "Tile bank");
     }
     const auto records = bank(Base, name);
@@ -378,12 +381,13 @@ void HdPack::bind(
     const std::string& name, const std::vector<int>& ends, const std::vector<uint8_t>& bytes, SpriteGroup& group)
 {
     if (ends.size() != group.size()) return;
-    auto attach = [&](Slot slot)
+    auto attach = [&](Slot slot, const std::string& key)
     {
-        for (const auto& record : bank(slot, name))
+        const bool posesOnly = key == "stances" || (slot == Fighters && key == "battle");
+        for (const auto& record : bank(slot, key))
         {
-            if (slot == Fighters && name == "battle" && (record.id < firstStance || record.id >= stanceEnd)) continue;
-            if (disableFighters && name == "battle" && record.id >= firstStance && record.id < stanceEnd) continue;
+            const bool stance = record.id >= firstStance && record.id < stanceEnd;
+            if ((posesOnly && !stance) || (disableFighters && key == "battle" && stance)) continue;
             if (size_t(record.id) >= ends.size() || !validArt(record)) continue;
             if (record.numberedTile)
             {
@@ -405,12 +409,19 @@ void HdPack::bind(
             if (source == record.source) group[record.id].hd = &record;
         }
     };
-    if (disableFighters && name.starts_with("fight/")) return;
+    if (disableFighters && (name == "stances" || name.starts_with("fight/"))) return;
     if (disableVfx && name == "eft") return;
-    attach(Base);
-    if (!disableFighters && (name == "battle" || name.starts_with("fight/"))) attach(Fighters);
-    if (!disableVfx && name == "eft") attach(Vfx);
-    if (name == "head") attach(Portraits);
+    attach(Base, name);
+    if (!disableFighters && name == "battle")
+    {
+        // WMP holds the actors separately from the scene tiles. Older
+        // fighter overlays kept their WMP poses in a combined battle bank.
+        attach(Base, "stances");
+        attach(Fighters, packs[Fighters].counts.contains("stances") ? "stances" : "battle");
+    }
+    if (name.starts_with("fight/")) attach(Fighters, name);
+    if (name == "eft") attach(Vfx, name);
+    if (name == "head") attach(Portraits, name);
 }
 
 template <class Range, class Select> void HdPack::prefetch(Range&& placements, Select select) const

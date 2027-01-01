@@ -98,6 +98,10 @@ public:
 
     bool hasBase() const { return !packs[Base].root.empty(); }
 
+    // A numbered pack with a scene bank and no separate battle terrain
+    // uses the same SpriteGroup for both maps. Standing poses stay separate.
+    [[nodiscard]] bool usesSceneTilesForBattle() const { return sharedTerrain; }
+
     void setDensity(int density);
 
     int density() const { return outputDensity; }
@@ -186,7 +190,7 @@ private:
 
     std::optional<Slot> fighterSource;
     std::map<int, FighterBank> fighterBanks;
-    bool disableFighters{ }, disableVfx{ };
+    bool sharedTerrain{ }, disableFighters{ }, disableVfx{ };
     std::map<std::string, std::vector<HdTileset>> sheets;
     std::unordered_map<std::string, Page> pages;
     static constexpr size_t budget = 96 * 1024 * 1024;

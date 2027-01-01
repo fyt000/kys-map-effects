@@ -118,7 +118,9 @@ void TerrainCache::buildBattle(const battle::Terrain& tiles, const SpriteGroup& 
             if (wall > 0 && size_t(wall) < sprites.size())
                 add({ &sprites[wall], x, y, scene::depth(i, j), true, true, DrawLayer::Building });
         }
-    if (hd) selectTiles(art.tilesets("battle"), sprites, tiles, origin.x, origin.y, MapKind::Battle);
+    if (hd)
+        selectTiles(art.tilesets(art.usesSceneTilesForBattle() ? "scene" : "battle"), sprites, tiles, origin.x, origin.y,
+            MapKind::Battle);
     if (light.active() && lighting) light.layout(tiles, sprites, MapKind::Battle, mode);
     finish();
 }
