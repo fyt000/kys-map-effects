@@ -1,6 +1,6 @@
 #pragma once
 #include <kys/map_effects/environment.hpp>
-#include <kys/map_effects/target.hpp>
+#include <kys/map_effects/sdl_page_stream.hpp>
 
 namespace kys::map_effects
 {
@@ -18,6 +18,9 @@ public:
     SDL_Renderer& renderer() const noexcept { return *device; }
 
     void submit(const PageView& frame) override;
+    void stageMapPage(SDL_Surface* page, SDL_Rect view, uint64_t revision) override;
+    bool canStagePage(uint64_t revision) const override;
+    bool pageStaged(uint64_t revision) const override { return pages.staged(revision); }
 
     void setBattleContacts(Environment* environment, const EnvironmentOptions& options) override
     {
@@ -32,15 +35,15 @@ public:
 
 private:
     SDL_Renderer* const device;
-    TextureHandle texture, rainTexture, nightTexture, accentTexture;
+    SdlPageStream pages;
+    TextureHandle rainTexture, nightTexture, accentTexture;
     bool triedNightBlend = false;
-    SDL_Rect previous{ }, previousActor{ };
-    uint64_t pageId = 0, actorId = 0;
     std::vector<SDL_Vertex> vertices;
     std::vector<int> indices;
     Environment* contacts = nullptr;
     EnvironmentOptions lighting;
-    SurfaceHandle actors;
+    SDL_Surface* viewportSurface(int width, int height);
+    SurfaceHandle scratch;
     TextureHandle overlay;
 };
 }

@@ -69,6 +69,14 @@ Camera dimensions and pixel shifts are logical units. The density is 1, 2 or 4. 
 5. Construct [SdlMapTarget](include/kys/map_effects/sdl_target.hpp) with an `SDL_Renderer&` that outlives it. Set its `output` rectangle in destination pixels when the viewport changes. A host with a deferred render queue can implement [MapTarget](include/kys/map_effects/target.hpp). The data in `PageView` is borrowed during `submit`. Copy what the queue needs before returning.
 6. Keep the renderer across frames. Switching to a different `WorldMap` or `TerrainCache` selects a new page. Call `reset()` after editing a `WorldMap` in place and before changing sprite storage or releasing a pack. A depth view expires on the next draw or reset.
 
+### Streaming terrain to SDL
+
+`SdlMapTarget` keeps the current terrain on the GPU. A pan uploads the newly exposed strips and the changed traveller footprint. The renderer can also stage a predicted page over several frames. If the camera reaches it early, the first visible frame fills the missing rows. No game-side prefetch loop is needed.
+
+Hosts with a deferred drawing queue can use [SdlPageStream](include/kys/map_effects/sdl_page_stream.hpp) directly. Keep one stream per SDL renderer. Pass the current `PageView` to `update`, then draw `texture()` with `source()` as the source rectangle. The texture can be larger than the viewport. Draw weather, lamps and UI over that crop. Forward staging requests to `stage` once per frame and report `canStage` and `staged` to the map renderer. Destroy the stream before the SDL renderer.
+
+Page and patch surfaces contain straight ARGB8888 pixels. A nonzero revision identifies immutable content, even when two revisions reuse one surface. A zero revision forces a fresh upload. The stream borrows pixels only for the duration of a call. A failed visible upload returns `false` and sets the SDL error. A failed prediction leaves the visible texture intact.
+
 ### Numbered map animation
 
 A loose map group can contain `154.webp` or a sequence beginning with `154_0.webp`. The single file wins. A sequence stops at the first missing frame or after ten pictures. Use the same canvas and pivot throughout the sequence. One tile ID addresses the offsets, masks and biome data for every frame. There is no animation manifest.

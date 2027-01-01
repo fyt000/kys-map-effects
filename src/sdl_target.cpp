@@ -87,15 +87,26 @@ void SdlMapTarget::drawAccent(const SpriteDraw& effect, uint8_t alpha)
     }
 }
 
+SDL_Surface* SdlMapTarget::viewportSurface(int width, int height)
+{
+    if (!scratch || scratch->w != width || scratch->h != height)
+    {
+        scratch = SDL_CreateSurface(width, height, SDL_PIXELFORMAT_ARGB8888);
+        check(scratch.get());
+    }
+    return scratch;
+}
+
 void SdlMapTarget::drawFighter(SpriteDraw& actor, SDL_Color tint, uint8_t alpha)
 {
     // The host orders the combatants. Paint the pose's contact shadow
     // before compositing the silhouette against the current map depth.
-    if (!contacts || !texture || !actor.hd.image) return;
+    if (!contacts || !pages.texture() || !actor.hd.image) return;
     const auto& hd = actor.hd;
     const int k = actor.blockScale;
     if (k <= 0 || hd.scale <= 0) throw Error(ErrorCode::InvalidArgument, "Fighter or depth scale");
-    const SDL_Rect bounds{ 0, 0, texture->w, texture->h };
+    // Fighter coordinates belong to the viewport, not the larger resident page.
+    const SDL_Rect bounds{ 0, 0, int(pages.source().w), int(pages.source().h) };
     SDL_Rect area{ (actor.x - hd.x) * k, (actor.y - hd.y) * k, hd.source.w * k / hd.scale, hd.source.h * k / hd.scale };
     const auto box = contacts->gpuBattleContacts(lighting).fighterBounds;
     if (box.w && box.h)
@@ -106,11 +117,7 @@ void SdlMapTarget::drawFighter(SpriteDraw& actor, SDL_Color tint, uint8_t alpha)
     SDL_Rect clip;
     if (SDL_GetRectIntersection(&area, &bounds, &clip))
     {
-        if (!actors || actors->w != texture->w || actors->h != texture->h)
-        {
-            actors = SDL_CreateSurface(texture->w, texture->h, SDL_PIXELFORMAT_ARGB8888);
-            check(actors.get());
-        }
+        auto* actors = viewportSurface(bounds.w, bounds.h);
         if (!overlay || overlay->w < clip.w || overlay->h < clip.h)
         {
             int w = std::max(clip.w, overlay ? overlay->w : 256);
@@ -121,19 +128,27 @@ void SdlMapTarget::drawFighter(SpriteDraw& actor, SDL_Color tint, uint8_t alpha)
         }
         check(SDL_FillSurfaceRect(actors, &clip, 0));
         contacts->paintContacts(actors, float(k), float(k), lighting, clip, Environment::ContactPass::Shadows);
-        actor.clip = { 0, 0, texture->w / k, texture->h / k };
+        actor.clip = { 0, 0, bounds.w / k, bounds.h / k };
         executeSprite(actor, actors, float(k), float(k), true);
         auto start = static_cast<const uint8_t*>(actors->pixels) + clip.y * actors->pitch + clip.x * 4;
         SDL_Rect region{ 0, 0, clip.w, clip.h };
         check(stats.update(overlay, &region, start, actors->pitch));
         check(SDL_SetTextureColorMod(overlay, tint.r, tint.g, tint.b));
         check(SDL_SetTextureAlphaMod(overlay, alpha));
-        const float sx = output.w / texture->w, sy = output.h / texture->h;
+        const float sx = output.w / bounds.w, sy = output.h / bounds.h;
         SDL_FRect src{ 0, 0, float(clip.w), float(clip.h) };
         SDL_FRect dst{ output.x + clip.x * sx, output.y + clip.y * sy, clip.w * sx, clip.h * sy };
         check(SDL_RenderTexture(device, overlay, &src, &dst));
     }
     contacts->clearFighters();
+}
+
+bool SdlMapTarget::canStagePage(uint64_t revision) const
+{ return pages.canStage(revision) && (!triedNightBlend || nightTexture); }
+
+void SdlMapTarget::stageMapPage(SDL_Surface* page, SDL_Rect view, uint64_t revision)
+{
+    if (canStagePage(revision)) pages.stage(*device, page, view, revision, stats);
 }
 
 void SdlMapTarget::submit(const PageView& frame)
@@ -154,58 +169,20 @@ void SdlMapTarget::submit(const PageView& frame)
         nightTexture = makeLightTexture(renderer, true, stats);
         triedNightBlend = true;
     }
-    if (!texture || texture->w != view.w || texture->h != view.h)
+    if (lights && !nightTexture)
     {
-        texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, view.w, view.h);
-        check(texture.get());
-        check(SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_NONE));
-        check(SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_LINEAR));
-        pageId = 0;
+        // A renderer without screen blending needs the lamp pass in viewport
+        // coordinates. Never write those camera-dependent pixels into a cached page.
+        auto* surface = viewportSurface(view.w, view.h);
+        check(SDL_BlitSurface(page, &view, surface, nullptr));
+        if (patch && !SDL_RectEmpty(&source)) check(SDL_BlitSurface(patch, &source, surface, &destination));
+        lights->paint(surface, lightView);
+        check(pages.update(*device, { surface, { 0, 0, view.w, view.h } }, stats));
     }
-
-    // Merge the exact patch before filtering to avoid a seam on fractional
-    // display sizes. Stationary maps need no uploads between lighting ticks.
-    if (!revision || revision != pageId || patchRevision != actorId || !SDL_RectsEqual(&view, &previous))
-    {
-        const SDL_Rect bounds{ 0, 0, view.w, view.h };
-        const bool softwareLights = lights && !nightTexture;
-        SDL_Rect area = bounds, current{ };
-        if (patch && source.w > 0 && source.h > 0)
-        {
-            const SDL_Rect actor{ destination.x, destination.y, source.w, source.h };
-            SDL_GetRectIntersection(&bounds, &actor, &current);
-        }
-        // Restore the previous actor as well as drawing the new one. CPU
-        // lamps need the full viewport for their world-to-screen transform.
-        if (revision && revision == pageId && SDL_RectsEqual(&view, &previous) && !softwareLights)
-        {
-            SDL_Rect dirty{ };
-            if (SDL_GetRectUnion(&previousActor, &current, &dirty) && !SDL_RectEmpty(&dirty)) area = dirty;
-        }
-
-        // A texture lock is write-only. Fill every pixel in the locked
-        // rectangle directly from the page before applying the actor.
-        SDL_Surface* surface = nullptr;
-        check(SDL_LockTextureToSurface(texture, &area, &surface));
-        ResourceHandle<SDL_Texture, SDL_UnlockTexture> lock;
-        lock = texture.get();
-        pageId = 0;    // Retry the full viewport if a blit fails after locking.
-        const SDL_Rect crop{ view.x + area.x, view.y + area.y, area.w, area.h };
-        check(SDL_BlitSurface(page, &crop, surface, nullptr));
-        if (!SDL_RectEmpty(&current))
-        {
-            destination.x -= area.x;
-            destination.y -= area.y;
-            check(SDL_BlitSurface(patch, &source, surface, &destination));
-        }
-        if (softwareLights) lights->paint(surface, lightView);
-        stats.uploaded(area.w, area.h);
-        previousActor = current;
-        previous = view;
-        pageId = revision;
-        actorId = patchRevision;
-    }
-    check(SDL_RenderTexture(renderer, texture, nullptr, &output));
+    else
+        check(pages.update(*device, frame, stats));
+    stats.path = "page";
+    check(SDL_RenderTexture(renderer, pages.texture(), &pages.source(), &output));
 
     // These layers animate independently of the resident terrain. Their
     // geometry already accounts for shelter, windows and the player cutout.

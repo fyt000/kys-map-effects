@@ -13,7 +13,7 @@ endif()
 add_library(kys_map_effects STATIC
     src/artwork_io.cpp src/biome.cpp src/environment.cpp src/error.cpp src/options.cpp
     src/artwork.cpp src/interiors.cpp
-    src/statistics.cpp src/sdl_target.cpp src/sprite.cpp
+    src/statistics.cpp src/sdl_page_stream.cpp src/sdl_target.cpp src/sprite.cpp
     src/terrain.cpp src/renderer.cpp)
 add_library(kys::map_effects ALIAS kys_map_effects)
 target_include_directories(kys_map_effects PUBLIC include)

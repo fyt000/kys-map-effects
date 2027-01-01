@@ -272,6 +272,8 @@ void targetTest()
     RendererHandle renderer;
     renderer = SDL_CreateSoftwareRenderer(screen);
     check(renderer, "test renderer");
+    check(SDL_SetNumberProperty(SDL_GetRendererProperties(renderer), SDL_PROP_RENDERER_MAX_TEXTURE_SIZE_NUMBER, 32),
+        "test texture limit");
     SdlMapTarget target(*renderer.get());
     target.output = { 4, 4, 32, 16 };
     for (int pass = 0; pass < 2; ++pass)
@@ -295,13 +297,15 @@ void targetTest()
     check(drawHorizon(renderer, { 0, 0, 255, 255 }, target.output), "horizon");
     check(SDL_FlushRenderer(renderer), "flush horizon");
     check(pixel(0, 0) == 0xff000000 && (pixel(4, 4) & 255u) > 0 && pixel(4, 18) == 0xffff0000, "horizon bounds");
-    check(SDL_LockSurface(page), "lock the source to force a failed blit");
+    // Direct texture uploads can read locked surfaces. Exceed the renderer
+    // limit to exercise the failed-upload path independent of the SDL backend.
+    SurfaceHandle wide;
+    wide = SDL_CreateSurface(33, 16, SDL_PIXELFORMAT_ARGB8888);
     bool failed = false;
     try
     {
-        target.submit({ page, { 0, 0, 32, 16 } });
+        target.submit({ wide, { 0, 0, 33, 16 }, nullptr, { }, { }, 2 });
     } catch (const Error& error) { failed = error.code() == ErrorCode::RenderFailed; }
-    SDL_UnlockSurface(page);
     check(failed, "SDL failure was not reported as RenderFailed");
     target.submit({ page, { 0, 0, 32, 16 }, nullptr, { }, { }, 1 });
     check(target.stats.uploads == 4, "a failed texture write must invalidate the previous page");
@@ -311,6 +315,51 @@ void targetTest()
         target.submit({ page, { 1, 0, 32, 16 } });
     } catch (const Error& error) { failed = error.code() == ErrorCode::InvalidArgument; }
     check(failed, "invalid viewport was accepted");
+}
+
+void streamingTest()
+{
+    SurfaceHandle page, screen;
+    page = SDL_CreateSurface(1100, 820, SDL_PIXELFORMAT_ARGB8888);
+    screen = SDL_CreateSurface(1024, 800, SDL_PIXELFORMAT_ARGB8888);
+    check(page && screen, "streaming surfaces");
+    for (int y = 0; y < page->h; ++y)
+        for (int x = 0; x < page->w; ++x)
+            static_cast<Uint32*>(page->pixels)[y * page->pitch / 4 + x] = 0xff000000u | (y << 12) | x;
+    RendererHandle renderer;
+    renderer = SDL_CreateSoftwareRenderer(screen);
+    check(renderer, "streaming renderer");
+    SdlMapTarget target(*renderer.get());
+    auto draw = [&](SDL_Rect view, uint64_t revision)
+    {
+        target.stats.begin(renderer);
+        target.submit({ page, view, nullptr, { }, { }, revision });
+        check(SDL_FlushRenderer(renderer), "flush streamed map");
+        for (int y = 0; y < view.h; ++y)
+        {
+            auto* row = static_cast<Uint32*>(screen->pixels) + y * screen->pitch / 4;
+            for (int x = 0; x < view.w; ++x)
+                check(row[x] == (0xff000000u | ((y + view.y) << 12) | (x + view.x)), "stale pixel after pan");
+        }
+        return target.stats.uploadBytes;
+    };
+    const SDL_Rect start{ 2, 3, 1024, 800 }, moved{ 5, 5, 1024, 800 };
+    constexpr uint64_t full = 1026 * 802 * 4;
+    constexpr uint64_t strips = (1026 * 2 + 800 * 3) * 4;
+    check(draw(start, 1) == full, "linear filtering needs a one-pixel border");
+    check(draw(moved, 1) == strips && draw(start, 1) == strips, "panning should upload only the new strips");
+    check(draw(start, 1) == 0, "unchanged map reuploaded");
+
+    check(target.canStagePage(2), "staging unavailable");
+    target.stageMapPage(page, start, 2);
+    check(!target.pageStaged(2), "prediction should take two slices");
+    check(draw(moved, 2) < full, "discarded partial prediction");
+    target.stageMapPage(page, moved, 3);
+    target.stageMapPage(page, start, 4);
+    check(!target.pageStaged(4), "a changed prediction inherited another revision");
+    target.stageMapPage(page, moved, 4);
+    check(target.pageStaged(4) && draw(moved, 4) == strips, "complete prediction lost on handoff");
+    check(draw(start, 0) == full && draw(start, 0) == full, "transient pages must always refresh");
 }
 }
 
@@ -324,6 +373,7 @@ int main()
         fighterTest();
         terrainTest();
         targetTest();
+        streamingTest();
         return 0;
     } catch (const std::exception& e)
     {
