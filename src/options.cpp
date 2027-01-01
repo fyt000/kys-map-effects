@@ -101,9 +101,10 @@ void EnvironmentOptions::validate() const
 {
     weatherName(weather);
     sunlightName(light);
+    // Numbered map animations also use the capture clock without a biome kit.
     if (directory.empty()
         && (weather != Weather::Auto || explicitLight || light != defaultLight || !reflections || !details
-            || battleLighting.has_value() || fixedTime))
+            || battleLighting.has_value()))
         throw Error(ErrorCode::InvalidArgument, "Environment controls require a biome directory");
 }
 
