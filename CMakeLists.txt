@@ -11,10 +11,10 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
 endif()
 
 add_library(kys_map_effects STATIC
-    src/kys_artwork_io.cpp src/kys_biome.cpp src/kys_environment.cpp
-    src/kys_hd_pack.cpp src/kys_interiors.cpp
-    src/kys_render_stats.cpp src/kys_sdl_map.cpp src/kys_map_sprite.cpp
-    src/kys_terrain.cpp src/kys_world.cpp)
+    src/artwork_io.cpp src/biome.cpp src/environment.cpp src/error.cpp src/options.cpp
+    src/artwork.cpp src/interiors.cpp
+    src/statistics.cpp src/sdl_target.cpp src/sprite.cpp
+    src/terrain.cpp src/renderer.cpp)
 add_library(kys::map_effects ALIAS kys_map_effects)
 target_include_directories(kys_map_effects PUBLIC include)
 target_compile_features(kys_map_effects PUBLIC cxx_std_23)
@@ -32,18 +32,20 @@ if(MSVC)
     target_compile_options(kys_map_effects PRIVATE /utf-8)
 endif()
 if(ANDROID OR (EMSCRIPTEN AND KYS_WEB_THREADS))
-    target_sources(kys_map_effects PRIVATE src/kys_worker_bands.cpp)
+    target_sources(kys_map_effects PRIVATE src/worker_bands.cpp)
 endif()
 if(EMSCRIPTEN)
     target_compile_options(kys_map_effects PRIVATE -fexceptions)
     if(KYS_WEB_THREADS)
         target_compile_options(kys_map_effects PUBLIC -pthread)
     else()
-        target_compile_definitions(kys_map_effects PUBLIC KYS_SINGLE_THREADED)
+        target_compile_definitions(kys_map_effects PRIVATE KYS_MAP_EFFECTS_SINGLE_THREADED)
     endif()
 endif()
 if(BUILD_TESTING AND CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
-    add_executable(map_tests tests/map_tests.cpp)
-    target_link_libraries(map_tests PRIVATE kys::map_effects)
-    add_test(NAME map_tests COMMAND map_tests)
+    foreach(test IN ITEMS api_tests map_tests)
+        add_executable(${test} tests/${test}.cpp)
+        target_link_libraries(${test} PRIVATE kys::map_effects)
+        add_test(NAME ${test} COMMAND ${test})
+    endforeach()
 endif()

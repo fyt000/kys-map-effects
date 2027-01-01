@@ -35,8 +35,9 @@
     </ClCompile>
   </ItemDefinitionGroup>
   <ItemGroup>
-    <ClInclude Include="include\*.h" />
-    <ClCompile Include="src\*.cpp" Exclude="src\kys_worker_bands.cpp" />
+    <ClInclude Include="include\kys\**\*.hpp" />
+    <ClInclude Include="src\*.hpp" />
+    <ClCompile Include="src\*.cpp" Exclude="src\worker_bands.cpp" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>

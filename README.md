@@ -12,7 +12,7 @@ cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-The tests use synthetic maps and in-memory images. They cover numeric ID binding, missing records, deferred image loading, ground bounds, wall and event ordering, battlefield depth and SDL output.
+The tests use synthetic maps and in-memory images. They cover the public error contract, numeric ID binding, missing records, deferred image loading, ground bounds, wall and event ordering, battlefield depth and SDL output.
 
 ## Integrate
 
@@ -33,15 +33,69 @@ target_link_libraries(game PRIVATE kys::map_effects)
 
 With Visual Studio 2026, reference `kys-map-effects.vcxproj` and add `kys-map-effects/include` to the host's include path. The x64 Release project matches KYS-CPP's static CRT. The CMake target uses the parent's runtime. Single-threaded WebAssembly advances the same rendering jobs in slices. Set `KYS_WEB_THREADS=ON` in a pthread-enabled Emscripten build.
 
+### Draw a frame
+
+Include `<kys/map_effects.hpp>` for the renderer. The C++ namespace and CMake target are both `kys::map_effects`. A host that wants the optional command-line parser can include `<kys/map_effects/cli.hpp>` separately.
+
+```cpp
+#include <kys/map_effects.hpp>
+
+namespace fx = kys::map_effects;
+
+fx::DrawResult drawWorld(fx::Renderer& renderer, fx::MapTarget& target,
+    const fx::WorldMap& map, const fx::SpriteGroup& sprites, fx::HdPack& art,
+    const fx::Environment& environment, const fx::EnvironmentOptions& settings)
+{
+    const fx::RenderContext context{ sprites, art, environment, settings, target };
+    const fx::Camera camera{ .row = 267, .column = 220, .width = 640, .height = 360, .density = 4 };
+    return renderer.drawWorld(map, context, camera, 2515);
+}
+```
+
+Camera dimensions and pixel shifts are logical units. The density is 1, 2 or 4. An omitted actor draws the terrain alone. For scenes, pass `{ terrain, palette, origin }` and a `SceneActor` with the picture, depth, elevation and optional scripted position. For battles, draw the terrain first, then composite actors using the returned depth information.
+
+| Result | What the host should do |
+| --- | --- |
+| `DrawResult::Ready` | The target received a frame. Draw the UI and present. |
+| `DrawResult::Pending` | Keep the outgoing frame and request another draw. This only occurs when deferring the first world frame. |
+| `DrawResult::Fallback` | Use the host renderer for this view. No frame was submitted. |
+
 ### Host responsibilities
 
-1. Open [HdPack](include/kys_hd_pack.h) with the game root including its trailing slash. Loose files work by default. [ArtworkIO](include/kys_artwork_io.h) optionally supplies bytes from ZIP files and scheduling hints for web bundles. All file reads run on the caller's thread.
-2. Bind the host's numbered images by bank and integer ID. `numberedTile("world", id)` reads optional `resource/mmap/index.json` metadata from a version 2 pack. Scene and battle use `smap` and `battle`. Missing entries remain missing. A biome kit without a battle table uses scene materials for the whole bank. The host chooses whether to reuse scene artwork when the complete battle bank is absent.
-3. Pass the five packed world planes as [WorldMap](include/kys_map_geometry.h). For scene and battle maps call `TerrainCache::configure`, then `buildScene` or `buildBattle` when the layout changes. Update animated event pictures with `updateEvents`. The raw map words hold doubled IDs. Coordinates are row then column. Logical tile size is 36 × 18. The record pivot is zero-based and measured in logical pixels. A standard KYS-CPP offset is one-based and measured in physical pixels.
-4. Set `EnvironmentOptions::directory` to the mod's `biomes` directory and call `Environment::open`. Keep the environment, artwork, terrain, and sprite storage alive until [MapScroll](include/kys_world.h) stops. On a settings change reset the scroll cache and call `Environment::setOptions`.
-5. Use [SdlMapTarget](include/kys_sdl_map.h) with the host renderer and set its `output` rectangle in destination pixels. Call `drawWorld`, `drawScene` or `drawBattle`, then draw the game's own actors, cursor and UI as needed. A host with a deferred render queue can implement [MapTarget](include/kys_map_target.h) instead. Only the host presents the frame.
+1. Open [HdPack](include/kys/map_effects/artwork.hpp) with the game root. Loose files work by default. [ArtworkIO](include/kys/map_effects/artwork_io.hpp) optionally supplies bytes from ZIP files and scheduling hints for web bundles. All file reads run on the caller's thread.
+2. Bind the host's numbered images by bank and integer ID. `numberedTile(MapKind::World, id)` reads optional `resource/mmap/index.json` metadata from a version 2 pack. Scene and battle use `smap` and `battle`. A missing record returns `nullptr`. Hosts can also provide a numbered `HdRecord` with its own image, scale and pivot. Omit the size to check masks only when the image is sampled. A biome kit without a battle table uses scene materials for the whole bank. The host chooses whether to reuse scene artwork when the complete battle bank is absent.
+3. Pass the five packed world planes as [WorldMap](include/kys/map_effects/geometry.hpp). For scene and battle maps call `TerrainCache::configure`, then `buildScene` or `buildBattle` when the layout changes. Update animated event pictures with `updateEvents`. The raw map words hold doubled IDs. Coordinates are row then column. Logical tile size is 36 × 18. The record pivot is zero-based and measured in logical pixels. A standard KYS-CPP offset is one-based and measured in physical pixels.
+4. Set `EnvironmentOptions::directory` to the mod's `biomes` directory and call `Environment::open`. Keep the environment, artwork, terrain, and sprite storage alive until [Renderer](include/kys/map_effects/renderer.hpp) stops. On a settings change reset the scroll cache and call `Environment::setOptions`.
+5. Construct [SdlMapTarget](include/kys/map_effects/sdl_target.hpp) with an `SDL_Renderer&` that outlives it. Set its `output` rectangle in destination pixels when the viewport changes. A host with a deferred render queue can implement [MapTarget](include/kys/map_effects/target.hpp). The data in `PageView` is borrowed during `submit`. Copy what the queue needs before returning.
+6. Keep the renderer across frames. Call `reset()` before changing sprite storage or releasing a pack. A depth view expires on the next draw or reset.
 
-For a working example of a renderer-independent test see [map_tests.cpp](tests/map_tests.cpp). The [modding guide](https://github.com/fyt000/kys-dragon/blob/main/docs/artwork/PORTING.md) explains the optional sidecars and image masks.
+### Handle failures
+
+Use [Error](include/kys/map_effects/error.hpp) for library failures. It derives from `std::system_error`, so existing handlers for `std::runtime_error` still work. Its category is `kys.map_effects`. Branch on `code()` and use `what()` for diagnostics. Exceptions from host callbacks and allocation failures propagate unchanged.
+
+```cpp
+try {
+    environment.open(settings);
+} catch (const fx::Error& error) {
+    if (error.code() != fx::ErrorCode::NotFound) throw;
+    // The host can disable optional effects for this mod.
+}
+```
+
+| Code | Meaning |
+| --- | --- |
+| `InvalidArgument` | Invalid dimensions, density or incompatible options |
+| `NotFound` | A required file is absent |
+| `ReadFailed` | A file cannot be read or exceeds a read limit |
+| `InvalidMetadata` | A required index is malformed or inconsistent |
+| `UnsupportedVersion` | The required index uses a different format version |
+| `InvalidImage` | A required biome image cannot be decoded or has invalid dimensions or material codes |
+| `RenderFailed` | An SDL operation failed while preparing or submitting a frame |
+| `NotReady` | A preview depth buffer is not available yet |
+
+`previewDepth(width, height)` is non-throwing and returns `std::expected<DepthView, std::error_code>`. Check the result before reading the view. Retry `NotReady` and correct the requested crop for `InvalidArgument`. Automatic pack discovery skips unavailable optional packs. An explicitly requested pack either mounts completely or throws, leaving the object available for retry.
+
+See [api_tests.cpp](tests/api_tests.cpp) for the public contract and [map_tests.cpp](tests/map_tests.cpp) for a working software target. The [modding guide](https://github.com/fyt000/kys-dragon/blob/main/docs/artwork/PORTING.md) explains the optional sidecars and image masks.
 
 ## Origin
 

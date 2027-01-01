@@ -1,11 +1,10 @@
-#include "kys_hd_pack.h"
-#include "kys_sdl_map.h"
-#include "kys_world.h"
+#include <kys/map_effects.hpp>
+#include <kys/map_effects/cli.hpp>
 #include <algorithm>
 #include <cstdio>
 #include <stdexcept>
 
-using namespace kysppc;
+using namespace kys::map_effects;
 
 namespace
 {
@@ -44,15 +43,15 @@ void worldTest()
     HdPack pack({ .archive = fixture });
     pack.open("test/", std::nullopt);
     SpriteGroup sprites(5);
-    for (int i = 0; i < 5; ++i) sprites[i].hd = pack.numberedTile("world", i);
+    for (int i = 0; i < 5; ++i) sprites[i].hd = pack.numberedTile(MapKind::World, i);
     check(sprites[1].hd && sprites[2].hd, "numbered sprites bind by ID");
     check(!sprites[0].hd && !sprites[3].hd && !sprites[4].hd, "holes and redirected IDs must be ignored");
-    check(!pack.numberedTile("scene", 1), "banks must be independent");
+    check(!pack.numberedTile(MapKind::Scene, 1), "banks must be independent");
     auto map = std::make_unique<WorldMap>();
     map->building[25][30] = mapPicture::encode(1);
     map->building[410][400] = mapPicture::encode(2);
-    const auto view = worldPlacements(*map, sprites, 25, 30, 640, 360, -1, false, 0, 0, nullptr, &pack);
-    check(view.size() == 1 && view[0].b == 1 && view[0].x == 25 && view[0].y == 30, "local sort without sizes");
+    const auto view = worldPlacements(*map, sprites, { 25, 30, 640, 360 }, { .ground = false, .artwork = &pack });
+    check(view.size() == 1 && view[0].id == 1 && view[0].row == 25 && view[0].column == 30, "local sort without sizes");
     check(localReads == 1 && !remoteReads, "offscreen building decoded");
     check(pack.sample(sprites[1]).image && localReads == 1, "image was not cached");
 }
@@ -113,11 +112,10 @@ void targetTest()
     RendererHandle renderer;
     renderer = SDL_CreateSoftwareRenderer(screen);
     check(renderer, "test renderer");
-    SdlMapTarget target(renderer);
+    SdlMapTarget target(*renderer.get());
     target.output = { 4, 4, 32, 16 };
     for (int pass = 0; pass < 2; ++pass)
-        target.mapPage(page, { 0, 0, 32, 16 }, actor, { 0, 0, 4, 4 }, { 3, 2, 4, 4 },
-            1, { }, 1, nullptr, nullptr, { }, nullptr);
+        target.submit({ page, { 0, 0, 32, 16 }, actor, { 0, 0, 4, 4 }, { 3, 2, 4, 4 }, 1, { }, 1 });
     check(target.stats.uploads == 1, "stationary view reuploaded");
     check(SDL_FlushRenderer(renderer), "flush before reading the software target");
     auto pixel = [&](int x, int y)
@@ -129,6 +127,18 @@ void targetTest()
     check(drawHorizon(renderer, { 0, 0, 255, 255 }, target.output), "horizon");
     check(SDL_FlushRenderer(renderer), "flush horizon");
     check(pixel(0, 0) == 0xff000000 && (pixel(4, 4) & 255u) > 0 && pixel(4, 18) == 0xffff0000, "horizon bounds");
+    check(SDL_LockSurface(page), "lock the source to force a failed blit");
+    bool failed = false;
+    try
+    {
+        target.submit({ page, { 0, 0, 32, 16 } });
+    }
+    catch (const Error& error)
+    {
+        failed = error.code() == ErrorCode::RenderFailed;
+    }
+    SDL_UnlockSurface(page);
+    check(failed, "SDL failure was not reported as RenderFailed");
 }
 }
 
