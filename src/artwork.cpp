@@ -388,7 +388,16 @@ void HdPack::bind(
         {
             const bool stance = record.id >= firstStance && record.id < stanceEnd;
             if ((posesOnly && !stance) || (disableFighters && key == "battle" && stance)) continue;
-            if (size_t(record.id) >= ends.size() || !validArt(record)) continue;
+            if (!validArt(record)) continue;
+            if (key == "stances")
+            {
+                // Numbered standing poses can be the only WMP data shipped.
+                if (record.id > 65535) continue;
+                if (size_t(record.id) >= group.size()) group.resize(size_t(record.id) + 1);
+                group[record.id].hd = &record;
+                continue;
+            }
+            if (size_t(record.id) >= ends.size()) continue;
             if (record.numberedTile)
             {
                 group[record.id].hd = &record;

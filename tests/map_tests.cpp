@@ -66,7 +66,7 @@ void sharedMapTest()
             return R"({"version":1,"bank":"scene","sprites":[{"id":1,"x":0,"y":1,"scale":4,"image":"smap/1.webp"}]})";
         if (path == "shared/fight/stances/index.json")
             return R"({"version":1,"bank":"stances","sprites":[
-                {"id":1,"x":0,"y":0,"scale":4,"image":"fight/stances/1.webp","source":3523407757}]})";
+                {"id":1,"x":0,"y":0,"scale":4,"image":"fight/stances/1.webp"}]})";
         if (path == "split/battle/index.json")
             return R"({"version":1,"bank":"battle","sprites":[{"id":2,"x":1,"y":2,"scale":4,"image":"battle/2.webp"}]})";
         return std::string{ };
@@ -76,9 +76,9 @@ void sharedMapTest()
     const auto* tile = shared.numberedTile(MapKind::Scene, 1);
     check(shared.usesSceneTilesForBattle() && tile && shared.numberedTile(MapKind::Battle, 1) == tile,
         "scene and battle should use one record");
-    SpriteGroup actors(2);
-    shared.bind("battle", { 0, 1 }, { 0 }, actors);
-    check(actors[1].hd && actors[1].hd->image == "fight/stances/1.webp" && actors[1].hd != tile,
+    SpriteGroup actors;
+    shared.bind("battle", { }, { }, actors);
+    check(actors.size() == 2 && actors[1].hd && actors[1].hd->image == "fight/stances/1.webp" && actors[1].hd != tile,
         "a standing actor collided with a scene tile");
     HdPack overlay({ .archive = read });
     overlay.open("test/", std::nullopt, { .fighters = "shared" }, 1, 2);
