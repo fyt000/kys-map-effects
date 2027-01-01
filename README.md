@@ -71,11 +71,13 @@ Camera dimensions and pixel shifts are logical units. The density is 1, 2 or 4. 
 
 ### Numbered fighter groups
 
-For 4× packs, `HdPack::hasNumberedFighters()` selects the installed collection once. Load a head with `numberedFighters(head)` and retain its `FighterGroup` for the battle. Read `fightframe.txt` as one `style, count` pair per line. The count gives the frames per direction, with the four directions stored consecutively. Omitted styles have no animation.
+For 4× packs, `HdPack::hasNumberedFighters()` selects the installed collection once. Load a head with `numberedFighters(head)` and retain its `FighterGroup` for the battle. Each registered head has a `fight/fightNNN/anchors.json`. Its `frames` array gives the five action counts per direction. Store the four directions consecutively and use zero for a missing action.
 
 Dragon stores optional standing poses in `fight/stances/`. They are separate from terrain even when their IDs overlap. Call `bind("battle", {}, {}, actors)` on an empty sprite group to use numbered poses without a WMP archive. An overlay containing only standing poses leaves the base attack collection selected.
 
-In `fight/fightNNN/`, `index.ka` supplies signed physical offsets for `0.webp`, `1.webp` and the remaining frames. Each offset is a pair of little-endian 16-bit words. The renderer rounds each offset divided by four to the nearest logical pixel, with half steps rounded away from zero, then subtracts one for the zero-based pivot. Optional `anchors.json` supplies foot contacts. The pack owns the records borrowed by the returned sprites. A missing head has an empty group. Inconsistent counts, offsets or sidecars in a registered group raise `Error` with the filename.
+The same file supplies logical `x`, `y` pivots, `scale` and optional `feet` for each numbered drawing. The pack owns these records. An unregistered head has an empty group. Missing or inconsistent HD metadata for a registered head raises `Error` with the filename. The library never opens a legacy fighter table.
+
+Hosts that manage their own texture groups can call `parseFighterAnchors(json, head)` independently of a manifest. It returns `std::expected<FighterAnchors, ErrorCode>`. In a contacts-only file `frames` is empty, leaving action timing to the host. A present table must describe exactly the supplied four-direction strip.
 
 ### Handle failures
 

@@ -13,7 +13,6 @@
 #include <format>
 #include "read.hpp"
 #include <ranges>
-#include <sstream>
 #include <kys/map_effects/error.hpp>
 
 namespace kys::map_effects
@@ -31,6 +30,14 @@ struct HdBank
     std::string bank;
     std::vector<HdRecord> sprites;
     std::vector<HdTileset> tilesets;
+};
+
+struct FighterIndex
+{
+    int version = 1;
+    std::string bank;
+    std::optional<std::vector<int16_t>> frames;
+    std::vector<HdRecord> sprites;
 };
 
 namespace
@@ -115,11 +122,43 @@ bool validArt(const HdRecord& r)
                 && (r.period == 2 || r.period == 4 || r.period == 8 || r.period == 16 || r.period == 32)));
 }
 
-int16_t signedWord(const std::string& table, size_t index)
-{
-    const auto* p = reinterpret_cast<const Uint8*>(table.data()) + 2 * index;
-    return int16_t(p[0] | p[1] << 8);
 }
+
+std::expected<FighterAnchors, ErrorCode> parseFighterAnchors(std::string_view json, int head)
+{
+    if (head < 0 || head > 9999) return std::unexpected(ErrorCode::InvalidArgument);
+    FighterIndex index;
+    if (glz::read<glz::opts{ .error_on_unknown_keys = false }>(index, json))
+        return std::unexpected(ErrorCode::InvalidMetadata);
+    if (index.version != 1) return std::unexpected(ErrorCode::UnsupportedVersion);
+    if (!index.bank.empty() && index.bank != std::format("fight/{}", head))
+        return std::unexpected(ErrorCode::InvalidMetadata);
+
+    FighterAnchors result{ .sprites = std::move(index.sprites) };
+    if (!index.frames) return result;
+    auto& counts = result.frames.emplace();
+    if (index.frames->size() != counts.size()) return std::unexpected(ErrorCode::InvalidMetadata);
+    size_t total = 0;
+    for (size_t i = 0; i < counts.size(); ++i)
+    {
+        const auto n = (*index.frames)[i];
+        if (n < 0 || n > 512) return std::unexpected(ErrorCode::InvalidMetadata);
+        counts[i] = n;
+        total += 4 * n;
+    }
+    if (!total || total != result.sprites.size()) return std::unexpected(ErrorCode::InvalidMetadata);
+    const auto folder = std::format("fight/fight{:03}/", head);
+    for (size_t i = 0; i < total; ++i)
+    {
+        auto& r = result.sprites[i];
+        const auto stem = folder + std::to_string(i);
+        if (r.image.empty()) r.image = stem + ".webp";
+        if (r.id != int(i) || r.scale != 4 || (r.image != stem + ".webp" && r.image != stem + ".png")
+            || !validArt(r))
+            return std::unexpected(ErrorCode::InvalidMetadata);
+        r.packIndex = 0;
+    }
+    return result;
 }
 
 const HdRecord* HdRecord::fighter(std::string_view key) const
@@ -300,56 +339,20 @@ FighterGroup HdPack::numberedFighters(int head)
     auto found = fighterBanks.find(head);
     if (found == fighterBanks.end())
     {
-        FighterBank data;
-        const auto folder = std::format("fight/fight{:03}/", head);
-        const auto dir = pack.root + folder;
-        const auto table = dir + "fightframe.txt";
-        auto timing = readBytes(io, table, 4096);
-        if (!timing) throw Error(timing.error(), table);
-        if (timing->starts_with("\xef\xbb\xbf")) timing->erase(0, 3);
-        std::istringstream input(std::move(*timing));
-        int total = 0;
-        // KYS-CPP lists only the actions present, in frames per direction.
-        while (input >> std::ws && !input.eof())
-        {
-            int slot, n;
-            char comma;
-            if (!(input >> slot >> comma >> n) || comma != ',' || unsigned(slot) >= data.frames.size()
-                || data.frames[slot] || n < 1 || n > 512)
-                throw Error(ErrorCode::InvalidMetadata, table);
-            data.frames[slot] = int16_t(n);
-            total += 4 * n;
-        }
-        if (total == 0 || total != count->second) throw Error(ErrorCode::InvalidMetadata, table);
-        const auto offsets = readBytes(io, dir + "index.ka", 4 * total);
-        if (!offsets) throw Error(offsets.error(), dir + "index.ka");
-        if (offsets->size() != size_t(4 * total)) throw Error(ErrorCode::InvalidMetadata, dir + "index.ka");
-        HdBank index;
-        const auto contacts = readIndex(io, dir + "anchors.json", index);
-        if (!contacts && contacts.error() != ErrorCode::NotFound) throw Error(contacts.error(), dir + "anchors.json");
-        if (contacts && (index.version != 1 || index.bank != name || int(index.sprites.size()) != total))
-            throw Error(ErrorCode::InvalidMetadata, dir + "anchors.json");
-        index.sprites.resize(total);
-        for (int i = 0; i < total; ++i)
-        {
-            auto& r = index.sprites[i];
-            if (contacts && r.id != i) throw Error(ErrorCode::InvalidMetadata, dir + "anchors.json");
-            r.id = i;
-            r.packIndex = slot;
-            r.scale = 4;
-            r.image = folder + std::to_string(i) + ".webp";
-            const int x = signedWord(*offsets, 2 * i), y = signedWord(*offsets, 2 * i + 1);
-            r.x = int(std::lround(double(x) / r.scale)) - 1;
-            r.y = int(std::lround(double(y) / r.scale)) - 1;
-            if (!validArt(r)) throw Error(ErrorCode::InvalidMetadata, dir + "anchors.json");
-        }
-        data.poses = std::move(index.sprites);
-        found = fighterBanks.emplace(head, std::move(data)).first;
+        const auto path = pack.root + bankIndex(name, pack.version);
+        auto json = readBytes(io, path, 16 * 1024 * 1024);
+        if (!json) throw Error(json.error(), path);
+        auto data = parseFighterAnchors(*json, head);
+        if (!data) throw Error(data.error(), path);
+        if (!data->frames || int(data->sprites.size()) != count->second)
+            throw Error(ErrorCode::InvalidMetadata, path);
+        for (auto& record : data->sprites) record.packIndex = slot;
+        found = fighterBanks.emplace(head, std::move(*data)).first;
     }
     const auto& data = found->second;
-    group.frames = data.frames;
-    group.sprites.resize(data.poses.size());
-    for (size_t i = 0; i < data.poses.size(); ++i) group.sprites[i].hd = &data.poses[i];
+    group.frames = *data.frames;
+    group.sprites.resize(data.sprites.size());
+    for (size_t i = 0; i < data.sprites.size(); ++i) group.sprites[i].hd = &data.sprites[i];
     return group;
 }
 

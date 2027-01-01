@@ -1,11 +1,13 @@
 #pragma once
 #include <kys/map_effects/options.hpp>
 #include <kys/map_effects/artwork_io.hpp>
+#include <kys/map_effects/error.hpp>
 #include <kys/map_effects/geometry.hpp>
 #include <kys/map_effects/colors.hpp>
 #include <kys/map_effects/sprite.hpp>
 #include <array>
 #include <cstdint>
+#include <expected>
 #include <map>
 #include <optional>
 #include <span>
@@ -79,6 +81,16 @@ struct FighterGroup
     std::array<int16_t, 5> frames{ };
     SpriteGroup sprites;
 };
+
+// Hosts with their own texture groups can parse an anchors.json directly.
+// An older contacts-only file has no action table. HdPack requires a complete one.
+struct FighterAnchors
+{
+    std::optional<std::array<int16_t, 5>> frames;
+    std::vector<HdRecord> sprites;
+};
+
+[[nodiscard]] std::expected<FighterAnchors, ErrorCode> parseFighterAnchors(std::string_view json, int head);
 
 class HdPack
 {
@@ -182,14 +194,8 @@ private:
     std::array<Source, SlotCount> packs;
     int firstStance{ }, stanceEnd{ };
 
-    struct FighterBank
-    {
-        std::array<int16_t, 5> frames{ };
-        std::vector<HdRecord> poses;
-    };
-
     std::optional<Slot> fighterSource;
-    std::map<int, FighterBank> fighterBanks;
+    std::map<int, FighterAnchors> fighterBanks;
     bool sharedTerrain{ }, disableFighters{ }, disableVfx{ };
     std::map<std::string, std::vector<HdTileset>> sheets;
     std::unordered_map<std::string, Page> pages;

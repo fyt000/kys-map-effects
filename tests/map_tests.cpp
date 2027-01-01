@@ -104,21 +104,21 @@ void fighterTest()
         if (path == "poses/battle/index.json")
             return R"({"version":1,"bank":"battle","sprites":[
                 {"id":2553,"x":0,"y":0,"scale":4,"image":"battle/stances/2553.webp"}]})";
-        if (path.ends_with("fight008/fightframe.txt")) return "\xef\xbb\xbf" "4, 1\r\n1,1";
-        if (path.ends_with("fight011/fightframe.txt")) return "0, 2\n";
-        if (path.ends_with("fight012/fightframe.txt")) return std::string{};
-        if (path.ends_with("fight012/fightframe.ka")) return std::string("\1\0\0\0\0\0\0\0\0\0", 10);
-        if (path.ends_with("fight012/index.ka")) return std::string(16, '\0');
-        if (path.ends_with("fight013/fightframe.txt")) return "5, 1";
-        if (path.ends_with("fight014/fightframe.txt")) return "1, 1\n2,";
-        if (path.ends_with("fightframe.txt")) return "0, 1\n";
-        if (path.ends_with("fight008/index.ka"))
-            return std::string("\xf8\xff\x04\0\xfe\xff\x05\0", 8) + std::string(24, '\0');
-        if (path.ends_with("fight009/index.ka")) return std::string("\x0c\0\x14\0", 4) + std::string(12, '\0');
+        if (path.ends_with("fight008/anchors.json"))
+            return R"({"version":1,"bank":"fight/8","frames":[0,1,0,0,1],"sprites":[
+                {"id":0,"x":-3,"y":0,"scale":4},{"id":1,"x":-2,"y":0,"scale":4},
+                {"id":2,"x":0,"y":1,"scale":4},{"id":3,"x":0,"y":1,"scale":4},
+                {"id":4,"x":0,"y":1,"scale":4},{"id":5,"x":0,"y":1,"scale":4},
+                {"id":6,"x":0,"y":1,"scale":4},{"id":7,"x":0,"y":1,"scale":4}]})";
         if (path.ends_with("fight009/anchors.json"))
-            return R"({"version":1,"bank":"fight/9","sprites":[
-                {"id":0,"x":0,"y":0,"image":"wrong.png","feet":[[1,2]]},{"id":1},{"id":2},{"id":3}]})";
-        if (path.ends_with("fight010/index.ka")) return std::string(5, '\0');
+            return R"({"version":1,"bank":"fight/9","frames":[1,0,0,0,0],"sprites":[
+                {"id":0,"x":2,"y":4,"scale":4,"feet":[[1,2]]},{"id":1,"x":0,"y":0,"scale":4},
+                {"id":2,"x":0,"y":0,"scale":4},{"id":3,"x":0,"y":0,"scale":4}]})";
+        if (path.ends_with("fight010/anchors.json")) return R"({"frames":[0,1,0,0,0],"sprites":[]})";
+        if (path.ends_with("fight011/anchors.json")) return R"({"sprites":[{"id":0,"feet":[]}]})";
+        if (path.ends_with("fight013/anchors.json")) return R"({"frames":[1,2]})";
+        if (path.ends_with("fight014/anchors.json")) return R"({"frames":[1,-1,1,0,0]})";
+        check(!path.ends_with(".txt") && !path.ends_with(".ka"), "HD tried a legacy fighter table");
         return std::string{ };
     };
     HdPack pack({ .archive = read });
@@ -134,12 +134,14 @@ void fighterTest()
     check(basic.sprites[0].hd->x == -3 && basic.sprites[0].hd->y == 0
             && basic.sprites[1].hd->x == -2 && basic.sprites[1].hd->y == 0
             && basic.sprites[1].hd->image == "fight/fight008/1.webp",
-        "signed physical offsets and standard image names");
+        "logical pivots and standard image names");
     const auto extra = pack.numberedFighters(9);
     const auto* pose = extra.sprites.at(0).hd;
     check(pose && pose->x == 2 && pose->y == 4 && pose->feet && pose->feet->front()[1] == 2
             && pose->image == "fight/fight009/0.webp",
-        "contact sidecar changed standard group data");
+        "contacts and pivot must come from the same record");
+    const auto old = parseFighterAnchors(R"({"sprites":[{"id":1,"feet":[[1,2]]}]})", 8);
+    check(old && !old->frames && old->sprites[0].feet, "contact-only metadata invented action slots");
     const int cold = reads;
     check(pack.numberedFighters(8).sprites[0].hd == basic.sprites[0].hd && reads == cold, "fighter reloaded");
     check(pack.numberedFighters(7).sprites.empty(), "unregistered group acquired poses");
