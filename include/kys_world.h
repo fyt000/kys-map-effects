@@ -66,6 +66,9 @@ public:
     Weather weather() const { return forecast().next; }
 
     bool active() const;
+    // Hosts with numbered animation sequences can skip invalidation when
+    // none of their frames belong to the current or incoming page.
+    bool usesSprite(const CachedSprite& sprite) const;
 
 private:
     bool backgroundJobs;

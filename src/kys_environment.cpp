@@ -254,10 +254,12 @@ struct WorldCoast
     { return distances.empty() ? nullptr : distances.data() + (v - y) * width + (u - x); }
 };
 
+static double sunAngle(uint64_t ms) { return double(ms % 720000) * 6.283185307 / 720000 - 1.1; }
+
+double cycleTime(uint64_t ms) { return std::fmod(sunAngle(ms) / 6.283185307 + .5, 1.); }
+
 namespace
 {
-
-double sunAngle(uint64_t ms) { return double(ms % 720000) * 6.283185307 / 720000 - 1.1; }
 
 // Quantize only shadow projection, keeping illumination continuous. Rebuild
 // the cached penumbra when the sun crosses the next bearing, never per tick.

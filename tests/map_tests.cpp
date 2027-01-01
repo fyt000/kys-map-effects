@@ -40,6 +40,7 @@ std::optional<std::string> fixture(const std::string& path)
 
 void worldTest()
 {
+    check(cycleTime(0) == cycleTime(720000) && cycleTime(0) < cycleTime(60000), "day and night clock");
     HdPack pack({ .archive = fixture });
     pack.open("test/", std::nullopt);
     SpriteGroup sprites(5);
@@ -125,6 +126,9 @@ void targetTest()
     };
     check(pixel(0, 0) == 0xff000000 && pixel(4, 4) == 0xffff0000 && pixel(8, 7) == 0xff00ff00,
         "page, actor or target offset incorrect");
+    check(drawHorizon(renderer, { 0, 0, 255, 255 }, target.output), "horizon");
+    check(SDL_FlushRenderer(renderer), "flush horizon");
+    check(pixel(0, 0) == 0xff000000 && (pixel(4, 4) & 255u) > 0 && pixel(4, 18) == 0xffff0000, "horizon bounds");
 }
 }
 

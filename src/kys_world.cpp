@@ -1300,6 +1300,15 @@ Forecast MapScroll::forecast() const
     return Weather::Auto;
 }
 
+bool MapScroll::usesSprite(const CachedSprite& sprite) const
+{
+    if (!impl) return false;
+    for (const auto* page : { impl->front.page.get(), impl->next.page.get() })
+        if (page && std::ranges::any_of(page->draws, [&](const auto& tile) { return tile.sprite == &sprite; }))
+            return true;
+    return false;
+}
+
 bool MapScroll::active() const
 {
     if (!impl || !impl->front.page) return false;

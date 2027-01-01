@@ -82,6 +82,8 @@ struct EnvironmentOptions
           "[--light golden|day|night|cycle] [--no-reflections] [--no-details] [--battle-biomes | --no-battle-biomes] [--at-ms N]";
 };
 
+// Normalized local time for a host clock. Midnight is 0 and noon is 0.5.
+double cycleTime(uint64_t ms);
 std::string_view weatherName(Weather weather);
 std::string_view sunlightName(Sunlight light);
 
