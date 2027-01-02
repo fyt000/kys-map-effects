@@ -204,6 +204,8 @@ struct Receiver
     Finish finish;
     uint8_t shaft, skylight, heat, clearance;
 
+    bool caveForeground() const { return kind == Person || kind == Object || kind == Tree; }
+
     bool polished() const { return kind == Floor && gloss && !cloth(finish); }
 
     int reflectance(int rain) const { return kind == Paving && gloss ? std::min(255, gloss + (rain >> 2)) : gloss; }
@@ -553,7 +555,10 @@ struct Grid
             for (int x = std::max(0, cx - radius * 2); x < std::min(width, cx + radius * 2); ++x)
             {
                 auto& p = pixel(x, y);
-                if (p.finish != source.floor && p.finish != face) continue;
+                // The warm shaft is airborne. It passes in front of figures
+                // and props, while a slate spring only lights its own stone.
+                const bool foreground = !slate && p.caveForeground();
+                if (!foreground && p.finish != source.floor && p.finish != face) continue;
                 const int dx = x - cx, u = x + originX, v = y + originY;
                 const float a = dx * inv, b = (2 * dy - dx * slope * .62f) * inv;
                 const float footprint = 1 - a * a - 2.5f * b * b;
@@ -565,7 +570,12 @@ struct Grid
                     const float core = std::max(0.f, footprint);
                     const int energy = int(power * (broad * broad * .31f + core * core * .85f));
                     const int value = energy * std::clamp(cloud + patch + 72, 112, 302) >> 8;
-                    p.skylight = uint8_t(std::max(int(p.skylight), clamp8(value)));
+                    // Store the pool's moving component separately from the
+                    // surface light an actor later inherits at its feet.
+                    if (foreground)
+                        p.shaft = std::max(p.shaft, uint8_t(clamp8(value) / 2));
+                    else
+                        p.skylight = uint8_t(std::max(int(p.skylight), clamp8(value)));
                 }
                 // Damp slate chambers collect spring light at ground level.
                 // No vertical cone, even where the wet stone catches the sky.
@@ -1762,10 +1772,16 @@ struct Region : Grid
         field->details = details;
         constexpr int step = CaveField::step;
         const int ox = originX / K, oy = originY / K;
+        const auto sky = [&](int x, int y, uint8_t power, uint8_t shadow) -> CaveField::Sample
+        {
+            // Every point along a ray shares a phase, including foreground sprites.
+            return { power, uint8_t(int((x - y * shaftSlope(bearing)) * 4)), CaveField::Sky, shadow };
+        };
         const auto sample = [&](int x, int y) -> CaveField::Sample
         {
             const int i = (x - ox) * K, j = (y - oy) * K;
             const auto& p = pixel(i, j);
+            if (p.caveForeground()) return sky(x, y, p.shaft, 0);
             if (p.kind != Cave && p.kind != Wall) return { };
             const uint8_t phase = uint8_t(x * 2 + y);
             if (p.heat > 12 || p.finish == Finish::HotRock)
@@ -1783,19 +1799,16 @@ struct Region : Grid
                         std::hypot(float(x - iso::x(o.i, o.j)), 2.f * (y - iso::y(o.i, o.j) - iso::groundCenterY)));
                 return { uint8_t(pool), uint8_t(int(distance)), CaveField::Spring, shadow };
             }
-            // Every point along a ray shares a phase, so the bright
-            // filaments can drift across the shaft without sliding uphill.
-            return { uint8_t(std::max(pool / 2, int(p.shaft))), uint8_t(int((x - y * shaftSlope(bearing)) * 4)),
-                CaveField::Sky, shadow };
+            return sky(x, y, uint8_t(std::max(pool / 2, int(p.shaft))), shadow);
         };
-        // Reject a cell if even a thin foreground cutout crosses it.
+        // Keep solid cutouts, but let the projected sky cross a sprite.
         const auto clear = [&](int x, int y)
         {
             for (int j = 0; j < step * K; ++j)
                 for (int i = 0; i < step * K; ++i)
                 {
-                    const auto k = pixel(x + i, y + j).kind;
-                    if (k != Cave && k != Wall) return false;
+                    const auto& p = pixel(x + i, y + j);
+                    if (p.kind != Cave && p.kind != Wall && !(p.caveForeground() && p.shaft)) return false;
                 }
             return true;
         };
@@ -3931,8 +3944,13 @@ template <class Draw> void CaveLayer::quads(Draw draw) const
                     const auto& p = patch->pixel(u, w);
                     if (p.kind == Person)
                     {
-                        v = 0;
-                        obscured = true;
+                        // The traveller moves under the same projected light
+                        // as the scenery. Keep ground-bound effects behind it.
+                        if (s.source != CaveField::Sky)
+                        {
+                            v = 0;
+                            obscured = true;
+                        }
                     }
                     // The baked field already includes stationary shadows.
                     else if (p.shadow > s.shadow && (s.source == CaveField::Sky || s.source == CaveField::Spring))
